@@ -27,6 +27,8 @@ data class LiveWorkoutWidgetState(
 
 expect object PlatformBridge {
     fun vibrate()
+    fun vibrateAlarmAlert(durationSeconds: Int = 7)
+    fun stopAlertVibration()
     fun showToast(message: String)
     fun currentTimeMillis(): Long
     fun generateUuid(): String

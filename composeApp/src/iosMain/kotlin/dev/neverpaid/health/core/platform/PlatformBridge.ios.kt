@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import dev.neverpaid.health.core.storage.DudaLocalStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +58,7 @@ import platform.UserNotifications.UNUserNotificationCenter
 private class IosPlatformHolder {
     val alarmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     var focusAlarmJob: Job? = null
+    var alertVibrationJob: Job? = null
     var focusAlarmRinging = false
     var focusAlarmListener: ((Boolean) -> Unit)? = null
 }
@@ -65,9 +67,34 @@ actual object PlatformBridge {
     private val runtime = IosPlatformHolder()
 
     actual fun vibrate() {
+        if (!DudaLocalStorage.getUserPreferences().vibrationEnabled) return
         val generator = UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium)
         generator.prepare()
         generator.impactOccurred()
+    }
+
+    actual fun vibrateAlarmAlert(durationSeconds: Int) {
+        if (!DudaLocalStorage.getUserPreferences().vibrationEnabled) return
+        runtime.alertVibrationJob?.cancel()
+        val safeSec = durationSeconds.coerceIn(2, 15)
+        val pulses = ((safeSec * 1000L) / 720L).toInt().coerceAtLeast(3)
+        runtime.alertVibrationJob = runtime.alarmScope.launch {
+            val heavyGenerator = UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleHeavy)
+            heavyGenerator.prepare()
+            repeat(pulses) { idx ->
+                // 4095u = kSystemSoundID_Vibrate: triggers iPhone vibration motor even when hardware Silent switch is ON
+                AudioServicesPlaySystemSound(4095u)
+                heavyGenerator.impactOccurred()
+                if (idx < pulses - 1) {
+                    delay(720L)
+                }
+            }
+        }
+    }
+
+    actual fun stopAlertVibration() {
+        runtime.alertVibrationJob?.cancel()
+        runtime.alertVibrationJob = null
     }
 
     actual fun showToast(message: String) {
@@ -193,6 +220,7 @@ actual object PlatformBridge {
     }
 
     actual fun playAlertSound() {
+        if (!DudaLocalStorage.getUserPreferences().soundAlertsEnabled) return
         AudioServicesPlaySystemSound(1007u)
     }
 
@@ -205,6 +233,7 @@ actual object PlatformBridge {
             "siren" -> 1009u
             else -> 1005u
         }
+        val vibEnabled = DudaLocalStorage.getUserPreferences().vibrationEnabled
         runtime.focusAlarmRinging = true
         runtime.focusAlarmListener?.invoke(true)
         runtime.focusAlarmJob = runtime.alarmScope.launch {
@@ -212,7 +241,9 @@ actual object PlatformBridge {
                 val beats = maxOf(1, safeSec)
                 repeat(beats) {
                     AudioServicesPlaySystemSound(soundId)
-                    vibrate()
+                    if (vibEnabled) {
+                        AudioServicesPlaySystemSound(4095u)
+                    }
                     delay(1000L)
                 }
             } finally {
@@ -223,6 +254,7 @@ actual object PlatformBridge {
     }
 
     actual fun stopFocusAlarm() {
+        stopAlertVibration()
         runtime.focusAlarmJob?.cancel()
         runtime.focusAlarmJob = null
         if (runtime.focusAlarmRinging) {

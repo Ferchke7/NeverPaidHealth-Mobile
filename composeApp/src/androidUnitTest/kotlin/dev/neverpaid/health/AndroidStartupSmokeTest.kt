@@ -361,7 +361,7 @@ class AndroidUpgradeStartupSmokeTest {
             notif.extras.getString(android.app.Notification.EXTRA_TITLE) == "Фокус завершён"
         }
         org.junit.Assert.assertNotNull("Expected FOCUS alert notification after broadcast", focusNotif)
-        org.junit.Assert.assertEquals("duda_focus_alarm_v1", focusNotif!!.channelId)
+        org.junit.Assert.assertEquals("duda_focus_alarm_v2", focusNotif!!.channelId)
         org.junit.Assert.assertTrue(
             "Expected Stop action button on focus alarm notification",
             focusNotif.actions?.any { act ->
@@ -381,5 +381,65 @@ class AndroidUpgradeStartupSmokeTest {
         dev.neverpaid.health.core.storage.DudaLocalStorage.setFocusTimerState(null)
         org.junit.Assert.assertFalse(dev.neverpaid.health.core.platform.PlatformBridge.isFocusAlarmRinging())
         org.junit.Assert.assertTrue(shadowNm.allNotifications.isEmpty())
+    }
+
+    @Test
+    fun silentModePocketRestTimer_triggersLongAlarmVibrationAndStopsViaNotificationAction() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(
+            android.Manifest.permission.POST_NOTIFICATIONS
+        )
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioManager.ringerMode = android.media.AudioManager.RINGER_MODE_SILENT
+
+        val vibrator = context.getSystemService(android.os.Vibrator::class.java)
+        val shadowVibrator = org.robolectric.Shadows.shadowOf(vibrator)
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val shadowNm = org.robolectric.Shadows.shadowOf(nm)
+        nm.cancelAll()
+
+        val triggerAt = System.currentTimeMillis() + 90_000L
+        dev.neverpaid.health.core.platform.PlatformBridge.scheduleTimerNotification(
+            timerId = dev.neverpaid.health.core.platform.TimerNotificationIds.REST,
+            triggerAtEpochMs = triggerAt,
+            title = "Отдых завершён",
+            body = "Время на следующий подход!",
+            showOngoingCountdown = false
+        )
+
+        val receiver = dev.neverpaid.health.core.platform.TimerAlarmReceiver()
+        val alarmIntent = Intent(context, dev.neverpaid.health.core.platform.TimerAlarmReceiver::class.java).apply {
+            action = "dev.neverpaid.health.ACTION_TIMER_ALARM_${dev.neverpaid.health.core.platform.TimerNotificationIds.REST}"
+            putExtra(dev.neverpaid.health.core.platform.TimerAlarmReceiver.EXTRA_TIMER_ID, dev.neverpaid.health.core.platform.TimerNotificationIds.REST)
+            putExtra(dev.neverpaid.health.core.platform.TimerAlarmReceiver.EXTRA_TRIGGER_AT, triggerAt)
+            putExtra(dev.neverpaid.health.core.platform.TimerAlarmReceiver.EXTRA_TITLE, "Отдых завершён")
+            putExtra(dev.neverpaid.health.core.platform.TimerAlarmReceiver.EXTRA_BODY, "Время на следующий подход!")
+        }
+        receiver.onReceive(context, alarmIntent)
+
+        org.junit.Assert.assertTrue(
+            "Expected sustained pocket vibration (>5000ms) even in RINGER_MODE_SILENT",
+            shadowVibrator.isVibrating && shadowVibrator.milliseconds >= 5_000L
+        )
+
+        val restNotif = shadowNm.allNotifications.firstOrNull { notif ->
+            notif.extras.getString(android.app.Notification.EXTRA_TITLE) == "Отдых завершён"
+        }
+        org.junit.Assert.assertNotNull("Expected REST alert notification in silent mode", restNotif)
+        org.junit.Assert.assertEquals("duda_timer_alerts_v2", restNotif!!.channelId)
+
+        val actionReceiver = dev.neverpaid.health.core.platform.WorkoutWidgetActionReceiver()
+        actionReceiver.onReceive(
+            context,
+            Intent(context, dev.neverpaid.health.core.platform.WorkoutWidgetActionReceiver::class.java).apply {
+                action = dev.neverpaid.health.core.platform.WorkoutWidgetActionReceiver.ACTION_STOP_TIMER_ALERT
+            }
+        )
+        org.junit.Assert.assertFalse(
+            "Expected ACTION_STOP_TIMER_ALERT to stop pocket vibration immediately",
+            shadowVibrator.isVibrating
+        )
+        audioManager.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
     }
 }

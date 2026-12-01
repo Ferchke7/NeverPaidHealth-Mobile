@@ -2122,13 +2122,25 @@ class NeverPaidRepositoryImpl(
 
             PlatformBridge.cancelTimerNotification(TimerNotificationIds.FOCUS)
             if (justCompletedInForeground) {
+                val strings = currentFocusStrings()
+                val alertTitle = if (isWork) strings.focusWorkDoneTitle else strings.focusBreakDoneTitle
+                if (!PlatformBridge.isAppInForeground()) {
+                    val prefix = current.taskTitle.trim().takeIf { it.isNotEmpty() }?.let { "$it — " } ?: ""
+                    val alertBody = prefix + if (isWork) strings.focusWorkDoneBody else strings.focusBreakDoneBody
+                    PlatformBridge.showTimerAlertNotification(
+                        timerId = TimerNotificationIds.FOCUS,
+                        title = alertTitle,
+                        body = alertBody
+                    )
+                }
                 if (current.soundEnabled) {
                     AthleteSoundManager.playFocusAlarm(current.alarmPreset)
                 } else {
-                    PlatformBridge.vibrate()
+                    PlatformBridge.vibrateAlarmAlert(durationSeconds = 8)
                 }
-                val strings = currentFocusStrings()
-                PlatformBridge.showToast(if (isWork) strings.focusWorkDoneTitle else strings.focusBreakDoneTitle)
+                if (PlatformBridge.isAppInForeground()) {
+                    PlatformBridge.showToast(alertTitle)
+                }
             }
 
             if (current.mode == "target_timer" || (current.pomodoroPhase == "work" && current.pomodoroRound >= current.totalPomodoroRounds)) {

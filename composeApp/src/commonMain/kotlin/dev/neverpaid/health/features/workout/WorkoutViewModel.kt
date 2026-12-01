@@ -229,6 +229,7 @@ class WorkoutViewModel(
         repository.updateActiveWorkout(updated)
 
         if (becomesCompleted) {
+            PlatformBridge.stopAlertVibration()
             sendEffect(WorkoutUiEffect.TriggerHaptic)
             startRestTimer(defaultRestSeconds)
         }
@@ -463,6 +464,7 @@ class WorkoutViewModel(
     }
 
     private fun startRestTimer(seconds: Int) {
+        PlatformBridge.stopAlertVibration()
         restTimerJob?.cancel()
         val safeSec = seconds.coerceAtLeast(1)
         val now = nowProvider()
@@ -580,7 +582,9 @@ class WorkoutViewModel(
         restTimerEndEpochMs = 0L
         restTimerVirtualRemaining = 0
         DudaLocalStorage.setRestTimerState(null)
-        PlatformBridge.cancelTimerNotification(TimerNotificationIds.REST)
+        if (!expiredInBackground) {
+            PlatformBridge.cancelTimerNotification(TimerNotificationIds.REST)
+        }
         publishRestToWidget(0L, 0)
         updateState {
             copy(
@@ -591,9 +595,18 @@ class WorkoutViewModel(
         }
         if (!expiredInBackground && finishedEndMs > 0L && finishedEndMs != lastForegroundRestAlertEndMs) {
             lastForegroundRestAlertEndMs = finishedEndMs
+            val strings = currentStrings()
+            if (!PlatformBridge.isAppInForeground()) {
+                PlatformBridge.showTimerAlertNotification(
+                    timerId = TimerNotificationIds.REST,
+                    title = strings.restNotificationTitle,
+                    body = strings.workoutRestUp
+                )
+            }
             AthleteSoundManager.playRestCountdown(0)
-            sendEffect(WorkoutUiEffect.TriggerHaptic)
-            sendEffect(WorkoutUiEffect.ShowToast(currentStrings().workoutRestUp))
+            if (PlatformBridge.isAppInForeground()) {
+                sendEffect(WorkoutUiEffect.ShowToast(strings.workoutRestUp))
+            }
         }
     }
 
@@ -635,6 +648,7 @@ class WorkoutViewModel(
     }
 
     private fun stopRestTimer() {
+        PlatformBridge.stopAlertVibration()
         restTimerJob?.cancel()
         restTimerJob = null
         restTimerEndEpochMs = 0L

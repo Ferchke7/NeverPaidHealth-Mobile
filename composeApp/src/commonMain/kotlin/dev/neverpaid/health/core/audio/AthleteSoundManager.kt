@@ -18,9 +18,9 @@ object AthleteSoundManager {
                 PlatformBridge.vibrate()
             }
             0 -> {
-                // Rest period finished: sound cue + vibration alert
+                // Rest period finished: sound cue (when ringer normal) + strong sustained pocket vibration
                 PlatformBridge.playAlertSound()
-                PlatformBridge.vibrate()
+                PlatformBridge.vibrateAlarmAlert(durationSeconds = 7)
             }
         }
     }
@@ -45,7 +45,6 @@ object AthleteSoundManager {
      */
     fun playIntervalGong() {
         PlatformBridge.playFocusAlarm(preset = "gong", durationSeconds = 8)
-        PlatformBridge.vibrate()
     }
 
     /**
@@ -57,7 +56,6 @@ object AthleteSoundManager {
             preset = preset,
             durationSeconds = if (preview) 3 else 8
         )
-        PlatformBridge.vibrate()
     }
 
     fun stopFocusAlarm() {

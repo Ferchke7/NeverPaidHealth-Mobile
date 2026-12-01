@@ -28,9 +28,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Base64
 import android.view.View
 import android.widget.RemoteViews
@@ -120,8 +123,10 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val CHANNEL_TIMER_ALERTS = "duda_timer_alerts_v1"
-private const val CHANNEL_FOCUS_ALARM = "duda_focus_alarm_v1"
+private const val LEGACY_CHANNEL_TIMER_ALERTS = "duda_timer_alerts_v1"
+private const val LEGACY_CHANNEL_FOCUS_ALARM = "duda_focus_alarm_v1"
+private const val CHANNEL_TIMER_ALERTS = "duda_timer_alerts_v2"
+private const val CHANNEL_FOCUS_ALARM = "duda_focus_alarm_v2"
 private const val CHANNEL_TIMER_ONGOING = "duda_timer_ongoing_v1"
 private const val CHANNEL_LIVE_WORKOUT = "duda_live_workout_v1"
 private const val NOTIFICATION_ID_LIVE_WORKOUT = 2050
@@ -140,7 +145,10 @@ private class AndroidPlatformHolder {
     val focusAlarmGeneration = AtomicInteger(0)
     @Volatile var isFocusAlarmActive: Boolean = false
     @Volatile var activeAudioTrack: AudioTrack? = null
+    @Volatile var pocketWakeLock: PowerManager.WakeLock? = null
     var pendingAlarmStopRunnable: Runnable? = null
+    var pendingVibrationReleaseRunnable: Runnable? = null
+    val lastAlertFiredAtMs = HashMap<String, Long>()
     val mainHandler = Handler(Looper.getMainLooper())
     var pendingOpenActiveWorkout: Boolean = false
     val inMemoryFallback = HashMap<String, String>()
@@ -184,17 +192,145 @@ actual object PlatformBridge {
         }
     }
 
+    private fun resolveVibrator(ctx: Context): Vibrator? {
+        return try {
+            ctx.getSystemService(Vibrator::class.java)
+                ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun isRingerNormal(ctx: Context): Boolean {
+        return try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+            am.ringerMode == AudioManager.RINGER_MODE_NORMAL
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun buildPocketWaveform(durationSeconds: Int): Pair<LongArray, IntArray> {
+        val cycles = when {
+            durationSeconds <= 3 -> 2
+            durationSeconds <= 7 -> 5
+            else -> 6
+        }
+        val timings = ArrayList<Long>(1 + cycles * 4)
+        val amplitudes = ArrayList<Int>(1 + cycles * 4)
+        timings.add(0L)
+        amplitudes.add(0)
+        for (i in 0 until cycles) {
+            timings.add(520L)
+            amplitudes.add(255)
+            timings.add(140L)
+            amplitudes.add(0)
+            timings.add(560L)
+            amplitudes.add(255)
+            if (i < cycles - 1) {
+                timings.add(300L)
+                amplitudes.add(0)
+            }
+        }
+        return timings.toLongArray() to amplitudes.toIntArray()
+    }
+
+    private fun vibrateWithAlarmAttributes(vibrator: Vibrator, effect: VibrationEffect) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM)
+            vibrator.vibrate(effect, attrs)
+        } else {
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, audioAttrs)
+        }
+    }
+
+    private fun acquirePocketWakeLock(ctx: Context, durationMs: Long) {
+        try {
+            releasePocketWakeLock()
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "duda:pocket_timer_alert").apply {
+                setReferenceCounted(false)
+                acquire((durationMs + 1200L).coerceIn(2_000L, 16_000L))
+            }
+            runtime.pocketWakeLock = wl
+            val releaseRunnable = Runnable { releasePocketWakeLock() }
+            runtime.pendingVibrationReleaseRunnable = releaseRunnable
+            runtime.mainHandler.postDelayed(releaseRunnable, durationMs + 800L)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releasePocketWakeLock() {
+        runtime.pendingVibrationReleaseRunnable?.let { runtime.mainHandler.removeCallbacks(it) }
+        runtime.pendingVibrationReleaseRunnable = null
+        val wl = runtime.pocketWakeLock
+        runtime.pocketWakeLock = null
+        if (wl != null) {
+            try {
+                if (wl.isHeld) wl.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     actual fun vibrate() {
         try {
             val ctx = runtime.appContext ?: return
-            val vibrator = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            if (!DudaLocalStorage.getUserPreferences().vibrationEnabled) return
+            val vibrator = resolveVibrator(ctx) ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createOneShot(50, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator.vibrate(VibrationEffect.createOneShot(65, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator?.vibrate(50)
+                vibrator.vibrate(65)
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    actual fun vibrateAlarmAlert(durationSeconds: Int) {
+        try {
+            val ctx = runtime.appContext ?: return
+            if (!DudaLocalStorage.getUserPreferences().vibrationEnabled) return
+            val vibrator = resolveVibrator(ctx) ?: return
+            val safeSec = durationSeconds.coerceIn(2, 15)
+            val (timings, amplitudes) = buildPocketWaveform(safeSec)
+            val totalDurationMs = timings.sum()
+            acquirePocketWakeLock(ctx, totalDurationMs)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val effect = if (vibrator.hasAmplitudeControl()) {
+                    VibrationEffect.createWaveform(timings, amplitudes, -1)
+                } else {
+                    VibrationEffect.createWaveform(timings, -1)
+                }
+                vibrateWithAlarmAttributes(vibrator, effect)
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(timings, -1)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    actual fun stopAlertVibration() {
+        try {
+            val ctx = runtime.appContext
+            if (ctx != null) {
+                resolveVibrator(ctx)?.cancel()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            releasePocketWakeLock()
         }
     }
 
@@ -321,20 +457,25 @@ actual object PlatformBridge {
 
     private fun ensureNotificationChannels(ctx: Context, nm: NotificationManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            nm.deleteNotificationChannel(LEGACY_CHANNEL_TIMER_ALERTS)
+            nm.deleteNotificationChannel(LEGACY_CHANNEL_FOCUS_ALARM)
+        } catch (_: Throwable) {
+        }
         if (nm.getNotificationChannel(CHANNEL_TIMER_ALERTS) == null) {
             val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val audioAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             val alertChannel = NotificationChannel(
                 CHANNEL_TIMER_ALERTS,
-                "Таймеры и отдых",
+                "Таймеры и отдых (карманный вибросигнал)",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Оповещения об окончании отдыха и фокус-сессий"
+                description = "Долгая ощутимая вибрация в кармане и оповещения об окончании отдыха"
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 280L, 140L, 380L)
+                vibrationPattern = buildPocketWaveform(7).first
                 setSound(soundUri, audioAttrs)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
@@ -355,10 +496,9 @@ actual object PlatformBridge {
             nm.createNotificationChannel(ongoingChannel)
         }
         if (nm.getNotificationChannel(CHANNEL_FOCUS_ALARM) == null) {
-            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val audioAttrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             val focusChannel = NotificationChannel(
@@ -366,9 +506,9 @@ actual object PlatformBridge {
                 "Будильник задач и фокуса",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Громкий продолжительный сигнал окончания фокус-таймера"
+                description = "Продолжительный вибро- и звуковой сигнал окончания фокус-таймера"
                 enableVibration(true)
-                vibrationPattern = longArrayOf(0L, 600L, 220L, 600L, 220L, 700L, 220L, 700L)
+                vibrationPattern = buildPocketWaveform(8).first
                 setSound(alarmUri, audioAttrs)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
@@ -551,6 +691,11 @@ actual object PlatformBridge {
             .remove("title_$timerId")
             .remove("body_$timerId")
             .apply()
+        val now = System.currentTimeMillis()
+        val lastFired = runtime.lastAlertFiredAtMs[timerId] ?: 0L
+        val recentlyAlerted = (now - lastFired) in 0L..3_500L
+        runtime.lastAlertFiredAtMs[timerId] = now
+
         showTimerAlertNotification(
             timerId = timerId,
             title = storedTitle.ifBlank { "duda.uz" },
@@ -558,10 +703,15 @@ actual object PlatformBridge {
         )
         if (timerId == TimerNotificationIds.FOCUS) {
             val focusState = DudaLocalStorage.getFocusTimerState()
-            if (focusState.soundEnabled) {
-                playFocusAlarm(DudaLocalStorage.getFocusAlarmPreset(), durationSeconds = 8)
+            if (!recentlyAlerted) {
+                if (focusState.soundEnabled) {
+                    playFocusAlarm(DudaLocalStorage.getFocusAlarmPreset(), durationSeconds = 8)
+                } else {
+                    vibrateAlarmAlert(durationSeconds = 8)
+                }
             }
         } else if (timerId == TimerNotificationIds.REST) {
+            DudaLocalStorage.setRestTimerState(null)
             val cached = readCachedLiveWorkoutState(context)
             if (cached != null) {
                 val clearedState = cached.copy(restEndEpochMs = 0L, restTotalSeconds = 0)
@@ -569,6 +719,11 @@ actual object PlatformBridge {
                 postOrUpdateLiveWorkoutNotification(context, clearedState)
                 refreshHomeWorkoutWidgets(context)
             }
+            if (!recentlyAlerted) {
+                vibrateAlarmAlert(durationSeconds = 7)
+                playAlertSound()
+            }
+            runtime.onRestTimerExternalChange?.invoke()
         }
     }
 
@@ -593,18 +748,27 @@ actual object PlatformBridge {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val isFocus = timerId == TimerNotificationIds.FOCUS
-            val strings = getDudaStrings(DudaLocalStorage.getUserPreferences().languageCode)
+            val prefs = DudaLocalStorage.getUserPreferences()
+            val strings = getDudaStrings(prefs.languageCode)
+            val (timings, _) = buildPocketWaveform(if (isFocus) 8 else 7)
             val builder = NotificationCompat.Builder(ctx, if (isFocus) CHANNEL_FOCUS_ALARM else CHANNEL_TIMER_ALERTS)
                 .setSmallIcon(R.drawable.ic_widget_dumbbell)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setContentIntent(showPendingIntent)
+                .apply {
+                    if (prefs.vibrationEnabled) {
+                        setVibrate(timings)
+                    }
+                    if (!prefs.soundAlertsEnabled || !isRingerNormal(ctx)) {
+                        setSilent(true)
+                    }
+                }
             if (isFocus) {
                 val stopPi = createWidgetActionPendingIntent(
                     ctx,
@@ -613,6 +777,15 @@ actual object PlatformBridge {
                 )
                 builder.addAction(0, strings.focusStopAlarmBtn, stopPi)
                 builder.setDeleteIntent(stopPi)
+            } else {
+                val stopRestPi = createWidgetActionPendingIntent(
+                    ctx,
+                    WorkoutWidgetActionReceiver.ACTION_STOP_TIMER_ALERT,
+                    2198
+                )
+                builder.addAction(0, strings.focusStopAlarmBtn, stopRestPi)
+                builder.addAction(0, strings.commonToGym, showPendingIntent)
+                builder.setDeleteIntent(stopRestPi)
             }
             nm.notify(slots.alertNotificationId, builder.build())
         } catch (_: Throwable) {
@@ -621,6 +794,8 @@ actual object PlatformBridge {
 
     actual fun playAlertSound() {
         val ctx = runtime.appContext ?: return
+        val prefs = DudaLocalStorage.getUserPreferences()
+        if (!prefs.soundAlertsEnabled || !isRingerNormal(ctx)) return
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -734,23 +909,11 @@ actual object PlatformBridge {
         runtime.pendingAlarmStopRunnable = autoStopRunnable
         runtime.mainHandler.postDelayed(autoStopRunnable, safeSec * 1000L)
 
-        try {
-            val vibrator = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            if (vibrator != null) {
-                val pattern = if (safeSec <= 3) {
-                    longArrayOf(0L, 260L, 120L, 260L)
-                } else {
-                    longArrayOf(0L, 550L, 220L, 550L, 220L, 650L, 220L, 650L)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(pattern, -1)
-                }
-            }
-        } catch (_: Throwable) {
-        }
+        vibrateAlarmAlert(durationSeconds = safeSec)
+
+        // In silent / vibrate ringer mode, rely on the long pocket vibration (except explicit 3s sound preview tap)
+        val shouldPlayAudio = isRingerNormal(ctx) || safeSec <= 3
+        if (!shouldPlayAudio) return
 
         Thread {
             var track: AudioTrack? = null
@@ -838,10 +1001,9 @@ actual object PlatformBridge {
             } catch (_: Throwable) {
             }
         }
+        stopAlertVibration()
         try {
             val ctx = runtime.appContext
-            val vibrator = ctx?.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.cancel()
             if (cancelNotification) {
                 val nm = ctx?.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.cancel(slotsForTimer(TimerNotificationIds.FOCUS).alertNotificationId)
@@ -1157,15 +1319,26 @@ actual object PlatformBridge {
             stopFocusAlarm()
             return
         }
+        if (action == WorkoutWidgetActionReceiver.ACTION_STOP_TIMER_ALERT) {
+            stopAlertVibration()
+            try {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.cancel(slotsForTimer(TimerNotificationIds.REST).alertNotificationId)
+            } catch (_: Throwable) {
+            }
+            return
+        }
         val cached = readCachedLiveWorkoutState(ctx) ?: return
         val now = System.currentTimeMillis()
 
         when (action) {
             WorkoutWidgetActionReceiver.ACTION_REST_START -> {
+                stopAlertVibration()
                 val restSec = cached.defaultRestSeconds.coerceAtLeast(15)
                 applyRestTimerFromWidget(ctx, cached, now + restSec * 1000L, restSec)
             }
             WorkoutWidgetActionReceiver.ACTION_REST_ADD_15 -> {
+                stopAlertVibration()
                 val savedRest = DudaLocalStorage.getRestTimerState()
                 val baseEnd = maxOf(now, savedRest?.endEpochMs ?: cached.restEndEpochMs)
                 val newEnd = baseEnd + 15_000L
@@ -1174,6 +1347,7 @@ actual object PlatformBridge {
                 applyRestTimerFromWidget(ctx, cached, newEnd, totalSec)
             }
             WorkoutWidgetActionReceiver.ACTION_REST_SKIP -> {
+                stopAlertVibration()
                 DudaLocalStorage.setRestTimerState(null)
                 cancelTimerNotification(TimerNotificationIds.REST)
                 updateLiveWorkoutWidget(cached.copy(restEndEpochMs = 0L, restTotalSeconds = 0))
