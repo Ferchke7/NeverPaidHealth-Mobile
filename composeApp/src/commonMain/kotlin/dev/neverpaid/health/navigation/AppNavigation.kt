@@ -2,17 +2,11 @@ package dev.neverpaid.health.navigation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -51,7 +45,6 @@ import dev.neverpaid.health.core.designsystem.GymBottomNavBar
 import dev.neverpaid.health.core.designsystem.GymHeaderBar
 import dev.neverpaid.health.core.designsystem.GymNavDestination
 import dev.neverpaid.health.core.designsystem.GymSectionMenuSheet
-import dev.neverpaid.health.core.designsystem.KineticDesktopNavRail
 import dev.neverpaid.health.core.designsystem.SurfaceWhite
 import dev.neverpaid.health.core.designsystem.WorkoutSummaryBottomSheet
 import dev.neverpaid.health.core.i18n.LocalDudaStrings
@@ -263,133 +256,43 @@ fun DudaMobileApp() {
             )
         }
 
-        val navItems = mobileBottomNavItems.map { screen ->
-            GymNavDestination(
-                route = screen.route,
-                label = getScreenTitle(screen),
-                icon = screen.icon
-            )
-        }
-        val selectedNavRoute = when (currentScreen) {
-            Screen.Workouts, Screen.Programs, Screen.Exercises, Screen.ActiveWorkout -> Screen.Workouts.route
-            Screen.Todo -> Screen.Todo.route
-            Screen.Nutrition -> Screen.Nutrition.route
-            Screen.Coach -> Screen.Coach.route
-            Screen.Progress, Screen.History, Screen.Body -> Screen.Progress.route
-            else -> ""
-        }
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(RoyalCanvas)
-        ) {
-            val isDesktopLayout = maxWidth >= 840.dp
-
-            Row(modifier = Modifier.fillMaxSize()) {
-                if (isDesktopLayout) {
-                    KineticDesktopNavRail(
-                        items = navItems,
-                        selectedRoute = selectedNavRoute,
-                        onSelectRoute = { route -> navigateByRoute(route) },
-                        onMenuClick = { isMenuSheetOpen = true },
-                        modifier = Modifier.fillMaxHeight()
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = RoyalCanvas,
+            topBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceWhite)
+                        .statusBarsPadding()
+                ) {
+                    GymHeaderBar(
+                        menuLabel = strings.menuButton,
+                        isDarkTheme = preferences.darkTheme,
+                        hasActiveWorkout = activeWorkout != null,
+                        isWorkoutScreen = isWorkoutActiveScreen,
+                        hasFocusOpen = focusTimerState.isOpen,
+                        onLogoClick = { navigateTo(Screen.Workouts) },
+                        onToggleTheme = {
+                            scope.launch {
+                                repository.updateProfilePreferences(
+                                    preferences.copy(darkTheme = !preferences.darkTheme)
+                                )
+                            }
+                        },
+                        onLiveClick = { navigateTo(Screen.ActiveWorkout) },
+                        onFocusClick = { repository.setFocusModalOpen(!focusTimerState.isModalOpen) },
+                        onMenuClick = { isMenuSheetOpen = true }
                     )
                 }
-
-                Scaffold(
+            },
+            bottomBar = {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    containerColor = RoyalCanvas,
-                    topBar = {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(RoyalCanvas)
-                                .statusBarsPadding()
-                        ) {
-                            GymHeaderBar(
-                                menuLabel = strings.menuButton,
-                                isDarkTheme = preferences.darkTheme,
-                                hasActiveWorkout = activeWorkout != null,
-                                isWorkoutScreen = isWorkoutActiveScreen,
-                                hasFocusOpen = focusTimerState.isOpen,
-                                currentLanguageCode = preferences.languageCode,
-                                onCycleLanguage = {
-                                    val cycle = listOf("ru", "en", "ko", "uz")
-                                    val idx = cycle.indexOfFirst { it.equals(preferences.languageCode, ignoreCase = true) }
-                                    val nextLang = cycle[(idx + 1) % cycle.size]
-                                    scope.launch {
-                                        repository.updateProfilePreferences(
-                                            preferences.copy(languageCode = nextLang)
-                                        )
-                                    }
-                                },
-                                onLogoClick = { navigateTo(Screen.Workouts) },
-                                onToggleTheme = {
-                                    scope.launch {
-                                        repository.updateProfilePreferences(
-                                            preferences.copy(darkTheme = !preferences.darkTheme)
-                                        )
-                                    }
-                                },
-                                onLiveClick = { navigateTo(Screen.ActiveWorkout) },
-                                onFocusClick = { repository.setFocusModalOpen(!focusTimerState.isModalOpen) },
-                                onMenuClick = { isMenuSheetOpen = true }
-                            )
-                        }
-                    },
-                    bottomBar = {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(RoyalCanvas)
-                        ) {
-                            if (focusTimerState.isOpen && focusTimerState.isMinimized) {
-                                FloatingFocusTimerOverlay(
-                                    state = focusTimerState,
-                                    isAlarmRinging = isFocusAlarmRinging,
-                                    onToggleRunning = {
-                                        if (focusTimerState.isRunning) repository.pauseFocusTimer()
-                                        else repository.resumeFocusTimer()
-                                    },
-                                    onReset = { repository.resetFocusPhase() },
-                                    onMinimize = { min -> repository.setFocusModalOpen(!min) },
-                                    onClose = { repository.discardFocusTimer() },
-                                    onSetMode = { mode, phase, mins ->
-                                        repository.setFocusMode(mode)
-                                        when (mode) {
-                                            "target_timer", "timer" -> repository.setFocusTargetMinutes(mins)
-                                            "pomodoro" -> repository.setFocusPhase(phase, mins)
-                                        }
-                                    },
-                                    onSelectAlarmPreset = { preset -> repository.previewFocusAlarm(preset) },
-                                    onStopAlarm = { repository.stopFocusAlarm() },
-                                    onCompleteSession = {
-                                        scope.launch { repository.finishAndLogFocusSession(markCompleted = true) }
-                                    }
-                                )
-                            }
-
-                            if (activeWorkout != null && !isWorkoutActiveScreen) {
-                                FloatingActiveWorkoutPill(
-                                    workout = activeWorkout!!,
-                                    onExpand = { navigateTo(Screen.ActiveWorkout) }
-                                )
-                            }
-
-                            if (!isDesktopLayout) {
-                                GymBottomNavBar(
-                                    items = navItems,
-                                    selectedRoute = selectedNavRoute,
-                                    onSelectRoute = { route -> navigateByRoute(route) }
-                                )
-                            }
-                        }
-                    }
-                ) { innerPadding ->
-                    if (focusTimerState.isOpen && !focusTimerState.isMinimized) {
+                        .fillMaxWidth()
+                        .background(RoyalCanvas)
+                ) {
+                    if (focusTimerState.isOpen && focusTimerState.isMinimized) {
                         FloatingFocusTimerOverlay(
                             state = focusTimerState,
                             isAlarmRinging = isFocusAlarmRinging,
@@ -415,17 +318,65 @@ fun DudaMobileApp() {
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(if (isDesktopLayout) Modifier.widthIn(max = 1280.dp) else Modifier)
-                        ) {
+                    if (activeWorkout != null && !isWorkoutActiveScreen) {
+                        FloatingActiveWorkoutPill(
+                            workout = activeWorkout!!,
+                            onExpand = { navigateTo(Screen.ActiveWorkout) }
+                        )
+                    }
+
+                    GymBottomNavBar(
+                        items = mobileBottomNavItems.map { screen ->
+                            GymNavDestination(
+                                route = screen.route,
+                                label = getScreenTitle(screen),
+                                icon = screen.icon
+                            )
+                        },
+                        selectedRoute = when (currentScreen) {
+                            Screen.Workouts, Screen.Programs, Screen.Exercises, Screen.ActiveWorkout -> Screen.Workouts.route
+                            Screen.Todo -> Screen.Todo.route
+                            Screen.Nutrition -> Screen.Nutrition.route
+                            Screen.Coach -> Screen.Coach.route
+                            Screen.Progress, Screen.History, Screen.Body -> Screen.Progress.route
+                            else -> ""
+                        },
+                        onSelectRoute = { route -> navigateByRoute(route) }
+                    )
+                }
+            }
+        ) { innerPadding ->
+            if (focusTimerState.isOpen && !focusTimerState.isMinimized) {
+                FloatingFocusTimerOverlay(
+                    state = focusTimerState,
+                    isAlarmRinging = isFocusAlarmRinging,
+                    onToggleRunning = {
+                        if (focusTimerState.isRunning) repository.pauseFocusTimer()
+                        else repository.resumeFocusTimer()
+                    },
+                    onReset = { repository.resetFocusPhase() },
+                    onMinimize = { min -> repository.setFocusModalOpen(!min) },
+                    onClose = { repository.discardFocusTimer() },
+                    onSetMode = { mode, phase, mins ->
+                        repository.setFocusMode(mode)
+                        when (mode) {
+                            "target_timer", "timer" -> repository.setFocusTargetMinutes(mins)
+                            "pomodoro" -> repository.setFocusPhase(phase, mins)
+                        }
+                    },
+                    onSelectAlarmPreset = { preset -> repository.previewFocusAlarm(preset) },
+                    onStopAlarm = { repository.stopFocusAlarm() },
+                    onCompleteSession = {
+                        scope.launch { repository.finishAndLogFocusSession(markCompleted = true) }
+                    }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
                 when (currentScreen) {
                     Screen.Workouts -> {
                         val viewModel: DashboardViewModel = koinViewModel()
@@ -512,11 +463,8 @@ fun DudaMobileApp() {
                         )
                     }
                 }
-                        }
-                    }
-                }
             }
         }
-        }
+    }
     }
 }

@@ -18,7 +18,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class StartupVerificationTest {
 
@@ -27,7 +26,7 @@ class StartupVerificationTest {
         val repo = NeverPaidRepositoryImpl(apiClient = DudaApiClient())
         assertFalse(repo.isUserAuthenticated().first())
         val prefs = repo.getUserPreferences().first()
-        assertTrue(prefs.darkTheme)
+        assertFalse(prefs.darkTheme)
         assertEquals(repo.getPrebuiltRoutines().size, StandardExerciseCatalog.prebuiltRoutines.size)
     }
 
@@ -36,14 +35,11 @@ class StartupVerificationTest {
         assertEquals("ru", getDudaStrings("ru").languageCode)
         assertEquals("uz", getDudaStrings("uz").languageCode)
         assertEquals("en", getDudaStrings("en").languageCode)
-        assertEquals("ko", getDudaStrings("ko").languageCode)
-        assertEquals("ko", getDudaStrings("kr").languageCode)
         assertEquals(RuDudaStrings.appName, UzDudaStrings.appName)
         assertEquals(RuDudaStrings.appName, EnDudaStrings.appName)
         assertFalse(RuDudaStrings.profileThemeLabel.isBlank())
         assertFalse(UzDudaStrings.profileThemeLabel.isBlank())
         assertFalse(EnDudaStrings.profileThemeLabel.isBlank())
-        assertFalse(getDudaStrings("ko").profileThemeLabel.isBlank())
     }
 
     @Test

@@ -85,7 +85,7 @@ class AndroidStartupSmokeTest {
         }
 
         // Return to Workouts hub and start an empty workout to verify WorkoutScreen renders cleanly.
-        composeRule.onAllNodesWithText(RuDudaStrings.navWorkouts).onLast().performClick()
+        composeRule.onAllNodesWithText(RuDudaStrings.navWorkouts).onFirst().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("+ Пустая тренировка").performClick()
         composeRule.waitForIdle()

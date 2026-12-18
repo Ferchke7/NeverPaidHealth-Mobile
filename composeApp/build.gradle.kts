@@ -15,12 +15,6 @@ kotlin {
         }
     }
 
-    jvm("desktop") {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-        }
-    }
-
     listOf(
         iosX64(),
         iosArm64(),
@@ -72,14 +66,6 @@ kotlin {
 
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
-        }
-
-        val desktopMain by getting {
-            dependencies {
-                implementation(compose.desktop.currentOs)
-                implementation(libs.ktor.client.cio)
-                implementation(libs.kotlinx.coroutines.swing)
-            }
         }
 
         commonTest.dependencies {
@@ -163,27 +149,6 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
-}
-
-compose.desktop {
-    application {
-        mainClass = "dev.neverpaid.health.MainKt"
-
-        nativeDistributions {
-            targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
-            packageName = "duda-uz"
-            packageVersion = "1.0.0"
-            description = "duda.uz — Kinetic Athletic Workout, Nutrition & AI Coach"
-            vendor = "duda.uz"
-
-            linux {
-                packageName = "duda-uz"
-                debMaintainer = "ferdavs@duda.uz"
-                menuGroup = "Utility;Sports;"
-                appCategory = "Utility"
-            }
         }
     }
 }
