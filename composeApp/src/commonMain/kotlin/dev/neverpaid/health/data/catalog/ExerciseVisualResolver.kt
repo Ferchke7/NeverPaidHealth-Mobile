@@ -1189,6 +1189,13 @@ barbell bicep curl	Barbell_Curl
             if (sep <= 0) return@forEach
             map[line.substring(0, sep)] = line.substring(sep + 1)
         }
+        map["rowing machine"] = "Rowing_Stationary"
+        map["incline walking"] = "Walking_Treadmill"
+        map["mobility & stretching"] = "Dynamic_Back_Stretch"
+        map["mobility stretching"] = "Dynamic_Back_Stretch"
+        map["treadmill running"] = "Running_Treadmill"
+        map["stationary cycling"] = "Bicycling_Stationary"
+        map["jump rope"] = "Rope_Jumping"
         map
     }
 
