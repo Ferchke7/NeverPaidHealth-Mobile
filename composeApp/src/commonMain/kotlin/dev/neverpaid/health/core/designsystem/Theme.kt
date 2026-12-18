@@ -10,11 +10,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.dp
 
 private val RoyalLightColorScheme = lightColorScheme(
-    primary = VioletPrimary,
+    primary = KineticVoltDark,
     onPrimary = InkWhite,
     primaryContainer = LightDudaPalette.surfaceLilac,
     onPrimaryContainer = LightDudaPalette.textPrimary,
-    secondary = VioletElectric,
+    secondary = KineticCoral,
     onSecondary = InkWhite,
     secondaryContainer = LightDudaPalette.surfaceLilac,
     onSecondaryContainer = LightDudaPalette.textPrimary,
@@ -33,16 +33,16 @@ private val RoyalLightColorScheme = lightColorScheme(
 )
 
 private val RoyalDarkColorScheme = darkColorScheme(
-    primary = VioletElectric,
-    onPrimary = InkWhite,
+    primary = KineticVolt,
+    onPrimary = KineticCarbonInk,
     primaryContainer = DarkDudaPalette.surfaceLilac,
     onPrimaryContainer = DarkDudaPalette.textPrimary,
-    secondary = VioletSoft,
+    secondary = KineticCoral,
     onSecondary = InkWhite,
     secondaryContainer = DarkDudaPalette.surfaceLilac,
     onSecondaryContainer = DarkDudaPalette.textPrimary,
-    tertiary = EmeraldSuccess,
-    onTertiary = InkWhite,
+    tertiary = KineticCyan,
+    onTertiary = KineticCarbonInk,
     error = CrimsonRed,
     onError = InkWhite,
     background = DarkDudaPalette.royalCanvas,
@@ -65,7 +65,7 @@ val GymShapes = Shapes(
 
 @Composable
 fun NeverPaidHealthTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     DudaRoyalTheme(darkTheme = darkTheme, content = content)
@@ -73,7 +73,7 @@ fun NeverPaidHealthTheme(
 
 @Composable
 fun DudaRoyalTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val palette = if (darkTheme) DarkDudaPalette else LightDudaPalette

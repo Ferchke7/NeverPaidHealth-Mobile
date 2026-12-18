@@ -226,7 +226,7 @@ fun AuthScreen(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                listOf("ru" to "RU", "uz" to "UZ", "en" to "EN").forEach { (code, label) ->
+                listOf("ru" to "RU", "en" to "EN", "ko" to "KR", "uz" to "UZ").forEach { (code, label) ->
                     GymPillTab(
                         text = label,
                         selected = lang == code,

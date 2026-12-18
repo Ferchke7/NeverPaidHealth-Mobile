@@ -113,7 +113,7 @@ fun ProfileScreen(
     val strings = LocalDudaStrings.current
     val lang = strings.languageCode
     val restOptions = listOf(60, 90, 120, 180)
-    val languages = listOf("ru" to "RU", "uz" to "UZ", "en" to "EN")
+    val languages = listOf("ru" to "RU", "en" to "EN", "ko" to "KR", "uz" to "UZ")
 
     var isLogoutConfirmOpen by rememberSaveable { mutableStateOf(false) }
     var isCommunityListExpanded by rememberSaveable { mutableStateOf(false) }

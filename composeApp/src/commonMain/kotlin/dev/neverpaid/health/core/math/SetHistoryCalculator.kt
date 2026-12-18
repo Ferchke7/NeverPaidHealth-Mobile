@@ -25,6 +25,36 @@ data class AllTimeExercisePR(
 
 object SetHistoryCalculator {
 
+    private val aliasMap: Map<String, String> = run {
+        val groups = listOf(
+            listOf("barbellbenchpress", "benchpress", "flatbarbellbenchpress", "жимштангилёжа", "жимштангилежа", "жимлежа"),
+            listOf("inclinebarbellbenchpress", "inclinebenchpress", "жимштангинанаклонной"),
+            listOf("dumbbellbenchpress", "flatdumbbellbenchpress", "жимгантелейлёжа", "жимгантелейлежа"),
+            listOf("inclinedumbbellpress", "inclinedumbbellbenchpress", "жимгантелейнанаклонной"),
+            listOf("barbelldeadlift", "deadlift", "становая", "становаятага", "становаяятяга"),
+            listOf("romaniandeadlift", "barbellromaniandeadlift", "румынскаятяга"),
+            listOf("barbellsquat", "squat", "backsquat", "приседаниясоштангой", "присед"),
+            listOf("pullup", "weightedpullup", "pullups", "подтягивания"),
+            listOf("dip", "dips", "weighteddip", "отжиманиянабрусьях", "брусья"),
+            listOf("overheadpress", "barbellmilitarypress", "militarypress", "barbelloverheadpress", "армейскийжим"),
+            listOf("cablelatpulldown", "latpulldown", "тягаверхнегоблока"),
+            listOf("cableseatedrow", "seatedcablerow", "seatedrow", "тягагоризонтальногоблока"),
+            listOf("barbellbentoverrow", "barbellrow", "bentoverrow", "тягаштангивнаклоне"),
+            listOf("dumbbelllateralraise", "lateralraise", "cableonearmlateralraise", "махивстороны"),
+            listOf("barbellbicepcurl", "bicepcurl", "ezbarcurl", "подъемнабицепс"),
+            listOf("dumbbellhammercurl", "dumbbellalternatinghammercurl", "hammercurl", "молотки"),
+            listOf("tricepropepushdown", "cabletriceppushdown", "triceppushdown", "разгибаниянатрицепс")
+        )
+        buildMap {
+            for (group in groups) {
+                val canonical = group.first()
+                for (alias in group) {
+                    put(alias, canonical)
+                }
+            }
+        }
+    }
+
     fun normalizeExerciseName(name: String?): String {
         if (name == null) return ""
         return name
@@ -34,6 +64,15 @@ object SetHistoryCalculator {
             .trim()
     }
 
+    /**
+     * Canonical exercise key so records & PRs persist seamlessly when switching programs.
+     */
+    fun canonicalExerciseKey(name: String?): String {
+        val norm = normalizeExerciseName(name)
+        if (norm.isEmpty()) return ""
+        return aliasMap[norm] ?: norm
+    }
+
     fun extractExerciseHistory(
         workouts: List<Workout>,
         exerciseId: String?,
@@ -41,6 +80,7 @@ object SetHistoryCalculator {
     ): List<HistoricalSetRecord> {
         val records = mutableListOf<HistoricalSetRecord>()
         val targetNorm = normalizeExerciseName(exerciseName)
+        val targetCanonical = canonicalExerciseKey(exerciseName)
 
         for (w in workouts) {
             if (!w.isFinished) continue
@@ -48,8 +88,9 @@ object SetHistoryCalculator {
             for (ex in w.exercises) {
                 val idMatch = exerciseId != null && ex.exerciseId == exerciseId
                 val nameMatch = targetNorm.isNotEmpty() && normalizeExerciseName(ex.exerciseName) == targetNorm
+                val canonicalMatch = targetCanonical.isNotEmpty() && canonicalExerciseKey(ex.exerciseName) == targetCanonical
 
-                if (idMatch || nameMatch) {
+                if (idMatch || nameMatch || canonicalMatch) {
                     for (s in ex.sets) {
                         if (!s.isCompleted) continue
 

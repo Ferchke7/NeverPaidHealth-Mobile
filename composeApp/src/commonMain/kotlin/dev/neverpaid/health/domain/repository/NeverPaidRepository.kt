@@ -60,7 +60,7 @@ data class UserPreferencesData(
     val gender: String = "male",
     val activityLevel: String = "moderate",
     val goalType: String = "maintain",
-    val darkTheme: Boolean = false
+    val darkTheme: Boolean = true
 ) {
     val proteinTarget: Int get() = proteinTargetG
     val carbsTarget: Int get() = carbsTargetG

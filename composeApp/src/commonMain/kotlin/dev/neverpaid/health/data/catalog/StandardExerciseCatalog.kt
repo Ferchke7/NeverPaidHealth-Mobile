@@ -137,6 +137,78 @@ object StandardExerciseCatalog {
             instructionsList = listOf(
                 "Разгибайте руки с канатной рукоятью вниз до полного сокращения трицепса."
             )
+        ),
+        Exercise(
+            id = "91000000-0000-0000-0000-000000000001",
+            name = "Treadmill Running",
+            primaryMuscleGroup = "cardio",
+            secondaryMuscleGroups = listOf("legs", "core"),
+            equipment = "cardio",
+            measurementType = "time",
+            category = "cardio",
+            instructionsList = listOf(
+                "Ровный темп бега или интервалы. В поле повторений можно указать минуты, а в поле веса — дистанцию (км)."
+            )
+        ),
+        Exercise(
+            id = "91000000-0000-0000-0000-000000000002",
+            name = "Stationary Cycling",
+            primaryMuscleGroup = "cardio",
+            secondaryMuscleGroups = listOf("quads", "calves"),
+            equipment = "cardio",
+            measurementType = "time",
+            category = "cardio",
+            instructionsList = listOf(
+                "Велотренажёр в зоне жиросжигания или темповой интервал."
+            )
+        ),
+        Exercise(
+            id = "91000000-0000-0000-0000-000000000003",
+            name = "Rowing Machine",
+            primaryMuscleGroup = "cardio",
+            secondaryMuscleGroups = listOf("back", "legs", "core"),
+            equipment = "cardio",
+            measurementType = "time",
+            category = "cardio",
+            instructionsList = listOf(
+                "Гребной тренажёр: мощный толчок ногами, затем тяга к груди."
+            )
+        ),
+        Exercise(
+            id = "91000000-0000-0000-0000-000000000004",
+            name = "Jump Rope",
+            primaryMuscleGroup = "cardio",
+            secondaryMuscleGroups = listOf("calves", "shoulders"),
+            equipment = "cardio",
+            measurementType = "time",
+            category = "cardio",
+            instructionsList = listOf(
+                "Прыжки на скакалке интервалами для выносливости и координации."
+            )
+        ),
+        Exercise(
+            id = "91000000-0000-0000-0000-000000000005",
+            name = "Incline Walking",
+            primaryMuscleGroup = "cardio",
+            secondaryMuscleGroups = listOf("glutes", "calves"),
+            equipment = "cardio",
+            measurementType = "time",
+            category = "cardio",
+            instructionsList = listOf(
+                "Ходьба в гору на дорожке (наклон 8–12%, скорость 5–6 км/ч)."
+            )
+        ),
+        Exercise(
+            id = "91000000-0000-0000-0000-000000000006",
+            name = "Mobility & Stretching",
+            primaryMuscleGroup = "core",
+            secondaryMuscleGroups = listOf("back", "legs", "shoulders"),
+            equipment = "bodyweight",
+            measurementType = "time",
+            category = "other",
+            instructionsList = listOf(
+                "Растяжка и мобильность суставов после тренировки или в день восстановления."
+            )
         )
     )
 
@@ -206,6 +278,40 @@ object StandardExerciseCatalog {
                 RoutineExercise("10000000-0000-0000-0000-000000000001", "Barbell Bench Press", 1, 3, 5, 5),
                 RoutineExercise("20000000-0000-0000-0000-000000000002", "Barbell Bent Over Row", 2, 3, 8, 8),
                 RoutineExercise("50000000-0000-0000-0000-000000000001", "Overhead Press", 3, 3, 8, 8)
+            )
+        ),
+        Routine(
+            id = "prebuilt-cardio-burn",
+            name = "Кардио: Бег и Вело (30–40 мин)",
+            notes = "Кардио-сессия для выносливости и жиросжигания. Вводите минуты в повторения и км в вес.",
+            isPrebuilt = true,
+            category = "Cardio",
+            exercises = listOf(
+                RoutineExercise("91000000-0000-0000-0000-000000000001", "Treadmill Running", 0, 1, 20, 25),
+                RoutineExercise("91000000-0000-0000-0000-000000000002", "Stationary Cycling", 1, 1, 15, 20)
+            )
+        ),
+        Routine(
+            id = "prebuilt-cardio-hiit",
+            name = "Кардио HIIT + Скакалка",
+            notes = "Интервальная кардио-работа на гребном тренажёре, скакалке и ходьбе в гору.",
+            isPrebuilt = true,
+            category = "Cardio",
+            exercises = listOf(
+                RoutineExercise("91000000-0000-0000-0000-000000000004", "Jump Rope", 0, 4, 3, 5),
+                RoutineExercise("91000000-0000-0000-0000-000000000003", "Rowing Machine", 1, 3, 5, 8),
+                RoutineExercise("91000000-0000-0000-0000-000000000005", "Incline Walking", 2, 1, 15, 20)
+            )
+        ),
+        Routine(
+            id = "prebuilt-mobility",
+            name = "Восстановление и Растяжка",
+            notes = "Лёгкая сессия мобильности суставов, растяжки и заминки.",
+            isPrebuilt = true,
+            category = "Other",
+            exercises = listOf(
+                RoutineExercise("91000000-0000-0000-0000-000000000006", "Mobility & Stretching", 0, 3, 10, 15),
+                RoutineExercise("91000000-0000-0000-0000-000000000005", "Incline Walking", 1, 1, 15, 20)
             )
         )
     )

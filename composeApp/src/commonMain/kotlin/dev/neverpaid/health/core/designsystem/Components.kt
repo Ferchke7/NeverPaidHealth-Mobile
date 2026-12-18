@@ -85,10 +85,12 @@ private fun brandWordmark(): AnnotatedString = buildAnnotatedString {
 @Composable
 fun GymHeaderBar(
     menuLabel: String,
-    isDarkTheme: Boolean = false,
+    isDarkTheme: Boolean = true,
     hasActiveWorkout: Boolean = false,
     isWorkoutScreen: Boolean = false,
     hasFocusOpen: Boolean = false,
+    currentLanguageCode: String = "ru",
+    onCycleLanguage: (() -> Unit)? = null,
     onLogoClick: () -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onLiveClick: () -> Unit = {},
@@ -96,17 +98,27 @@ fun GymHeaderBar(
     onMenuClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = SurfaceWhite,
-        shadowElevation = 1.dp,
-        tonalElevation = 0.dp
+    // end-4/dots-hyprland (illogical-impulse) floating capsule top bar
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(RoyalCanvas)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(8.dp, RoundedCornerShape(999.dp)),
+            shape = RoundedCornerShape(999.dp),
+            color = SurfaceWhite,
+            border = BorderStroke(1.dp, BorderLilac),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -114,28 +126,28 @@ fun GymHeaderBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(CircleShape)
                         .clickable(onClick = onLogoClick)
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                        .padding(vertical = 2.dp, horizontal = 4.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(32.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(RoyalHeroBrush),
+                            .clip(CircleShape)
+                            .background(KineticVolt),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "D",
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Black,
-                            color = InkWhite
+                            color = KineticCarbonInk
                         )
                     }
                     Text(
                         text = brandWordmark(),
-                        fontSize = 22.sp,
-                        letterSpacing = (-0.7).sp
+                        fontSize = 20.sp,
+                        letterSpacing = (-0.6).sp
                     )
                 }
 
@@ -148,7 +160,8 @@ fun GymHeaderBar(
                             modifier = Modifier
                                 .height(36.dp)
                                 .clip(CircleShape)
-                                .background(VioletButtonBrush)
+                                .background(EmeraldBg)
+                                .border(1.dp, EmeraldSuccess.copy(alpha = 0.6f), CircleShape)
                                 .clickable(onClick = onLiveClick)
                                 .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -165,7 +178,33 @@ fun GymHeaderBar(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 0.6.sp,
-                                color = InkWhite
+                                color = EmeraldSuccess
+                            )
+                        }
+                    }
+
+                    if (onCycleLanguage != null) {
+                        val langLabel = when (currentLanguageCode.lowercase()) {
+                            "en" -> "EN"
+                            "ko", "kr" -> "KR"
+                            "uz" -> "UZ"
+                            else -> "RU"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .height(36.dp)
+                                .clip(CircleShape)
+                                .background(RoyalWell)
+                                .border(1.dp, BorderLilac, CircleShape)
+                                .clickable(onClick = onCycleLanguage)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = langLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = VioletInk
                             )
                         }
                     }
@@ -174,7 +213,7 @@ fun GymHeaderBar(
                         RoundIconButton(
                             icon = Icons.Default.Timer,
                             contentDescription = LocalDudaStrings.current.todoPomodoroTitle,
-                            tint = VioletPrimary,
+                            tint = VioletInk,
                             onClick = onFocusClick
                         )
                     }
@@ -194,7 +233,6 @@ fun GymHeaderBar(
                     )
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = BorderLilac)
         }
     }
 }
@@ -238,87 +276,151 @@ fun GymBottomNavBar(
     onSelectRoute: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(12.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = SurfaceWhite,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
+            .background(RoyalCanvas)
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column {
-            HorizontalDivider(thickness = 1.dp, color = BorderLilac)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(14.dp, RoundedCornerShape(999.dp)),
+            shape = RoundedCornerShape(999.dp),
+            color = SurfaceWhite,
+            border = BorderStroke(1.dp, BorderLilac),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items.forEachIndexed { index, item ->
+                items.forEach { item ->
                     val isSelected = item.route == selectedRoute
-                    val isCenterDock = items.size == 5 && index == 2
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(TileRadius))
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (isSelected) KineticVolt else Color.Transparent)
                             .clickable { onSelectRoute(item.route) }
-                            .padding(vertical = 2.dp),
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (isCenterDock) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) VioletButtonBrush else Brush.linearGradient(listOf(VioletPrimary, VioletRoyal)))
-                                    .border(
-                                        width = if (isSelected) 2.dp else 0.dp,
-                                        color = if (isSelected) BorderLilacStrong else Color.Transparent,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (item.icon != null) {
-                                    Icon(
-                                        imageVector = item.icon,
-                                        contentDescription = item.label,
-                                        tint = InkWhite,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .width(50.dp)
-                                    .height(30.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) SurfaceLilac else Color.Transparent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (item.icon != null) {
-                                    Icon(
-                                        imageVector = item.icon,
-                                        contentDescription = item.label,
-                                        tint = if (isSelected) VioletPrimary else TextMuted,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
+                        if (item.icon != null) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = if (isSelected) KineticCarbonInk else TextMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         Text(
                             text = item.label,
-                            fontSize = 11.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) VioletPrimary else TextMuted,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = if (isSelected) KineticCarbonInk else TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Floating Hyprland / illogical-impulse M3 Expressive Navigation Dock for Linux Desktop (>= 840.dp).
+ */
+@Composable
+fun KineticDesktopNavRail(
+    items: List<GymNavDestination>,
+    selectedRoute: String,
+    onSelectRoute: (String) -> Unit,
+    onMenuClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(80.dp)
+                .shadow(10.dp, RoundedCornerShape(28.dp)),
+            shape = RoundedCornerShape(28.dp),
+            color = SurfaceWhite,
+            border = BorderStroke(1.dp, BorderLilac)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(vertical = 16.dp, horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items.forEach { item ->
+                        val isSelected = item.route == selectedRoute
+                        Column(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isSelected) SurfaceLilac else Color.Transparent)
+                                .border(
+                                    width = if (isSelected) 1.dp else 0.dp,
+                                    color = if (isSelected) KineticVolt.copy(alpha = 0.55f) else Color.Transparent,
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .clickable { onSelectRoute(item.route) }
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            if (item.icon != null) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                    tint = if (isSelected) VioletInk else TextSecondary,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = item.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                color = if (isSelected) VioletInk else TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(RoyalWell)
+                        .border(1.dp, BorderLilacStrong, CircleShape)
+                        .clickable(onClick = onMenuClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Apps,
+                        contentDescription = "All sections",
+                        tint = VioletInk,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -441,8 +543,9 @@ fun RoyalHeroCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(26.dp))
             .background(RoyalHeroBrush)
+            .border(1.5.dp, KineticVolt.copy(alpha = 0.45f), RoundedCornerShape(26.dp))
             .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = bottomExtraPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content
@@ -701,8 +804,8 @@ fun GymPrimaryButton(
         shape = RoundedCornerShape(ControlRadius),
         elevation = ButtonDefaults.buttonElevation(2.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = VioletPrimary,
-            contentColor = InkWhite,
+            containerColor = KineticVolt,
+            contentColor = KineticCarbonInk,
             disabledContainerColor = SurfaceLilac,
             disabledContentColor = TextMuted
         ),
