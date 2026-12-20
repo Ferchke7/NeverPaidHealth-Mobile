@@ -5,8 +5,11 @@ import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import dev.neverpaid.health.core.audio.AthleteSoundManager
+import dev.neverpaid.health.core.designsystem.exerciseSearchKeywords
 import dev.neverpaid.health.core.i18n.getDudaStrings
 import dev.neverpaid.health.core.math.SetCalculationInput
+import dev.neverpaid.health.core.math.SetHistoryCalculator
+import dev.neverpaid.health.core.math.SimpleWorkoutMath
 import dev.neverpaid.health.core.math.StrengthCalculator
 import dev.neverpaid.health.core.network.DudaApiClient
 import dev.neverpaid.health.core.platform.LiveWorkoutWidgetState
@@ -45,6 +48,7 @@ import dev.neverpaid.health.domain.model.ProgramComment
 import dev.neverpaid.health.domain.model.ProgramDay
 import dev.neverpaid.health.domain.model.ProgramDayExercise
 import dev.neverpaid.health.domain.model.ProgressSummary
+import dev.neverpaid.health.domain.model.ReadinessAssessment
 import dev.neverpaid.health.domain.model.Routine
 import dev.neverpaid.health.domain.model.RoutineExercise
 import dev.neverpaid.health.domain.model.SaveBodyLogRequestDto
@@ -56,8 +60,10 @@ import dev.neverpaid.health.domain.model.SaveTodoRequestDto
 import dev.neverpaid.health.domain.model.StartWorkoutRequestDto
 import dev.neverpaid.health.domain.model.TodoTask
 import dev.neverpaid.health.domain.model.TrainingProgram
+import dev.neverpaid.health.domain.model.UpdateProfileMeRequestDto
 import dev.neverpaid.health.domain.model.UpdateWorkoutRequestDto
 import dev.neverpaid.health.domain.model.UserProfileDto
+import dev.neverpaid.health.domain.model.UserProgram
 import dev.neverpaid.health.domain.model.Workout
 import dev.neverpaid.health.domain.model.WorkoutExercise
 import dev.neverpaid.health.domain.model.WorkoutSet
@@ -118,7 +124,9 @@ class NeverPaidRepositoryImpl(
     private val workoutHistoryFlow = MutableStateFlow<List<Workout>>(DudaLocalStorage.getWorkoutHistory())
     private val recordGroupsFlow = MutableStateFlow<List<ExerciseRecordGroupDto>>(emptyList())
 
-    private val programsFlow = MutableStateFlow<List<TrainingProgram>>(DudaLocalStorage.getCustomPrograms())
+    private val programsFlow = MutableStateFlow<List<TrainingProgram>>(
+        (DudaLocalStorage.getCustomPrograms() + StandardExerciseCatalog.prebuiltPrograms).distinctBy { it.id }
+    )
     private val activeProgramBundleFlow = MutableStateFlow<ActiveProgramBundle?>(DudaLocalStorage.getActiveProgramBundle())
     private val installedProgramsFlow = MutableStateFlow<List<ActiveProgramBundle>>(emptyList())
     private val programCommentsMap = mutableMapOf<String, MutableStateFlow<List<ProgramComment>>>()
@@ -132,7 +140,11 @@ class NeverPaidRepositoryImpl(
     private val mealLogsFlow = MutableStateFlow<List<MealLog>>(DudaLocalStorage.getMealLogs())
     private val waterFlowsMap = mutableMapOf<String, MutableStateFlow<Int>>()
 
-    private val coachInsightFlow = MutableStateFlow(CoachInsight())
+    private val coachInsightFlow = MutableStateFlow(
+        DudaLocalStorage.getLatestReadinessAssessment()?.let { a ->
+            CoachInsight(readinessScore = a.score, fatigueWarning = a.score < 50)
+        } ?: CoachInsight(readinessScore = 0)
+    )
     private val chatMessagesFlow = MutableStateFlow<List<ChatMessage>>(emptyList())
     private val coachSuggestionsFlow = MutableStateFlow<List<String>>(emptyList())
 
@@ -397,11 +409,16 @@ class NeverPaidRepositoryImpl(
                 val q = query.trim().lowercase()
                 val matchesQuery = q.isEmpty() ||
                     item.name.lowercase().contains(q) ||
+                    exerciseSearchKeywords(item.name, item.effectiveMuscle, item.equipment).contains(q) ||
                     itemMuscle.contains(q) ||
                     itemEquip.contains(q)
                 val targetMuscle = muscle?.lowercase()
                 val matchesMuscle = targetMuscle.isNullOrBlank() || targetMuscle == "all" ||
                     itemMuscle == targetMuscle ||
+                    (targetMuscle == "legs" && itemMuscle in setOf("legs", "quads", "hamstrings", "glutes", "calves")) ||
+                    (targetMuscle == "arms" && itemMuscle in setOf("arms", "biceps", "triceps", "forearms")) ||
+                    (targetMuscle == "core" && itemMuscle in setOf("core", "abs", "obliques")) ||
+                    (targetMuscle == "cardio" && (itemMuscle == "cardio" || itemEquip == "cardio" || item.category.lowercase() == "cardio")) ||
                     (targetMuscle == "quads" && (itemMuscle == "quads" || itemMuscle == "legs")) ||
                     (targetMuscle == "hamstrings" && (itemMuscle == "hamstrings" || itemMuscle == "glutes"))
                 val targetEquip = equipment?.lowercase()
@@ -424,22 +441,46 @@ class NeverPaidRepositoryImpl(
         name: String,
         primaryMuscleGroup: String,
         equipment: String,
-        measurementType: String
+        measurementType: String,
+        category: String,
+        instructions: String
     ): Exercise {
+        val instructionLines = instructions.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         val req = SaveExerciseRequestDto(
             name = name.trim(),
             primaryMuscleGroup = primaryMuscleGroup,
             equipment = equipment,
-            measurementType = measurementType
-        )
-        val created = apiClient?.createExercise(req) ?: Exercise(
-            id = PlatformBridge.generateUuid(),
-            name = name.trim(),
-            primaryMuscleGroup = primaryMuscleGroup,
-            equipment = equipment,
             measurementType = measurementType,
-            isCustom = true
+            category = category,
+            instructions = instructionLines
         )
+        val created = if (apiClient != null && !isGuestUser()) {
+            try {
+                apiClient.createExercise(req)
+            } catch (_: Exception) {
+                Exercise(
+                    id = PlatformBridge.generateUuid(),
+                    name = name.trim(),
+                    primaryMuscleGroup = primaryMuscleGroup,
+                    equipment = equipment,
+                    measurementType = measurementType,
+                    category = category,
+                    instructionsList = instructionLines,
+                    isCustom = true
+                )
+            }
+        } else {
+            Exercise(
+                id = PlatformBridge.generateUuid(),
+                name = name.trim(),
+                primaryMuscleGroup = primaryMuscleGroup,
+                equipment = equipment,
+                measurementType = measurementType,
+                category = category,
+                instructionsList = instructionLines,
+                isCustom = true
+            )
+        }
         exercisesFlow.value = listOf(created) + exercisesFlow.value
         return created
     }
@@ -449,22 +490,46 @@ class NeverPaidRepositoryImpl(
         name: String,
         primaryMuscleGroup: String,
         equipment: String,
-        measurementType: String
+        measurementType: String,
+        category: String,
+        instructions: String
     ): Exercise {
+        val instructionLines = instructions.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         val req = SaveExerciseRequestDto(
             name = name.trim(),
             primaryMuscleGroup = primaryMuscleGroup,
             equipment = equipment,
-            measurementType = measurementType
-        )
-        val updated = apiClient?.updateExercise(exerciseId, req) ?: Exercise(
-            id = exerciseId,
-            name = name.trim(),
-            primaryMuscleGroup = primaryMuscleGroup,
-            equipment = equipment,
             measurementType = measurementType,
-            isCustom = true
+            category = category,
+            instructions = instructionLines
         )
+        val updated = if (apiClient != null && !isGuestUser()) {
+            try {
+                apiClient.updateExercise(exerciseId, req)
+            } catch (_: Exception) {
+                Exercise(
+                    id = exerciseId,
+                    name = name.trim(),
+                    primaryMuscleGroup = primaryMuscleGroup,
+                    equipment = equipment,
+                    measurementType = measurementType,
+                    category = category,
+                    instructionsList = instructionLines,
+                    isCustom = true
+                )
+            }
+        } else {
+            Exercise(
+                id = exerciseId,
+                name = name.trim(),
+                primaryMuscleGroup = primaryMuscleGroup,
+                equipment = equipment,
+                measurementType = measurementType,
+                category = category,
+                instructionsList = instructionLines,
+                isCustom = true
+            )
+        }
         exercisesFlow.value = exercisesFlow.value.map { if (it.id == exerciseId) updated else it }
         return updated
     }
@@ -654,14 +719,76 @@ class NeverPaidRepositoryImpl(
 
     override fun getPreviousNotesMap(): Flow<Map<String, PreviousExerciseNote>> = previousNotesMapFlow.asStateFlow()
 
+    private fun enrichExerciseMetadata(ex: WorkoutExercise): WorkoutExercise {
+        val catEx = getExerciseById(ex.exerciseId)
+            ?: exercisesFlow.value.find { it.name.equals(ex.exerciseName, ignoreCase = true) }
+            ?: StandardExerciseCatalog.standardExercises.find { it.name.equals(ex.exerciseName, ignoreCase = true) }
+        val resolvedMeasurement = when {
+            catEx != null && (ex.measurementType.isBlank() || ex.measurementType == "weight_reps") -> catEx.measurementType
+            ex.measurementType.isNotBlank() -> ex.measurementType
+            SimpleWorkoutMath.isDurationOnlyExercise(ex.exerciseName) -> "duration"
+            SimpleWorkoutMath.isCardioExercise(ex.exerciseName) -> "distance_duration"
+            else -> "weight_reps"
+        }
+        val resolvedMuscle = if (catEx != null && (ex.primaryMuscleGroup.isBlank() || ex.primaryMuscleGroup == "chest")) {
+            catEx.effectiveMuscle
+        } else ex.primaryMuscleGroup.ifBlank { "chest" }
+        val resolvedEquip = if (catEx != null && (ex.equipment.isBlank() || ex.equipment == "barbell")) {
+            catEx.equipment
+        } else ex.equipment.ifBlank { "barbell" }
+
+        return ex.copy(
+            measurementType = resolvedMeasurement,
+            primaryMuscleGroup = resolvedMuscle,
+            equipment = resolvedEquip
+        )
+    }
+
+    private fun hydrateLocalPreviousSets(exercises: List<WorkoutExercise>): List<WorkoutExercise> {
+        val history = workoutHistoryFlow.value
+        if (history.isEmpty()) return exercises
+        return exercises.map { ex ->
+            val records = SetHistoryCalculator.extractExerciseHistory(history, ex.exerciseId, ex.exerciseName)
+            if (records.isEmpty()) {
+                ex
+            } else {
+                val sortedByDate = records.sortedByDescending { it.dateEpochMs }
+                val latestWorkoutId = sortedByDate.firstOrNull()?.workoutId
+                val latestWorkoutSets = sortedByDate.filter { it.workoutId == latestWorkoutId }
+                ex.copy(
+                    sets = ex.sets.mapIndexed { idx, s ->
+                        val prev = latestWorkoutSets.find { it.setNumber == s.setNumber }
+                            ?: latestWorkoutSets.getOrNull(idx)
+                            ?: sortedByDate.firstOrNull()
+                        if (prev != null && s.previousWeightKg == null) {
+                            s.copy(
+                                previousWeightKg = prev.weightKg,
+                                previousReps = prev.reps
+                            )
+                        } else {
+                            s
+                        }
+                    }
+                )
+            }
+        }
+    }
+
     override fun startWorkout(title: String, routine: Routine?): Workout {
         val exercises = routine?.exercises?.mapIndexed { idx, rEx ->
+            val catEx = getExerciseById(rEx.exerciseId)
+                ?: exercisesFlow.value.find { it.name.equals(rEx.exerciseName, ignoreCase = true) }
             val setsCount = rEx.targetSets.coerceAtLeast(1)
-            val defaultReps = rEx.targetRepsMax ?: rEx.targetRepsMin ?: 10
+            val defaultReps = rEx.targetRepsMax.takeIf { it > 0 } ?: rEx.targetRepsMin.takeIf { it > 0 } ?: 10
+            val mType = catEx?.measurementType ?: "weight_reps"
+            val isDuration = SimpleWorkoutMath.isDurationOnlyExercise(rEx.exerciseName, mType)
             WorkoutExercise(
                 instanceId = PlatformBridge.generateUuid(),
                 exerciseId = rEx.exerciseId,
                 exerciseName = rEx.exerciseName,
+                measurementType = mType,
+                primaryMuscleGroup = catEx?.effectiveMuscle ?: "chest",
+                equipment = catEx?.equipment ?: "barbell",
                 orderIndex = idx,
                 sets = (1..setsCount).map { sNum ->
                     WorkoutSet(
@@ -670,6 +797,7 @@ class NeverPaidRepositoryImpl(
                         setType = "normal",
                         weightKg = 0.0,
                         reps = defaultReps,
+                        durationSeconds = if (isDuration) defaultReps.coerceAtLeast(30) else null,
                         isCompleted = false
                     )
                 }
@@ -677,7 +805,7 @@ class NeverPaidRepositoryImpl(
         } ?: emptyList()
 
         return startWorkoutWithExercises(
-            title = title.ifBlank { routine?.name ?: "Силовая тренировка" },
+            title = title.ifBlank { routine?.name ?: currentFocusStrings().navWorkouts },
             exercises = exercises,
             routineId = routine?.id?.let { routineForkAliases[it] ?: it }
         )
@@ -692,21 +820,24 @@ class NeverPaidRepositoryImpl(
     ): Workout {
         val workoutId = PlatformBridge.generateUuid()
         val nowMs = PlatformBridge.currentTimeMillis()
+        val preparedExercises = hydrateLocalPreviousSets(
+            exercises.mapIndexed { idx, ex ->
+                enrichExerciseMetadata(ex).copy(
+                    instanceId = ex.instanceId.ifBlank { PlatformBridge.generateUuid() },
+                    orderIndex = idx
+                )
+            }
+        )
         val newWorkout = Workout(
             id = workoutId,
             routineId = routineId,
             programId = programId,
             programDayNumber = programDayNumber,
-            name = title.ifBlank { "Силовая тренировка" },
+            name = title.ifBlank { currentFocusStrings().navWorkouts },
             status = "in_progress",
             startedAt = PlatformBridge.formatDate(nowMs, "yyyy-MM-dd'T'HH:mm:ss'Z'"),
             startTimeEpochMs = nowMs,
-            exercises = exercises.mapIndexed { idx, ex ->
-                ex.copy(
-                    instanceId = ex.instanceId.ifBlank { PlatformBridge.generateUuid() },
-                    orderIndex = idx
-                )
-            },
+            exercises = preparedExercises,
             totalVolumeKg = 0.0,
             isFinished = false
         )
@@ -768,8 +899,6 @@ class NeverPaidRepositoryImpl(
                         ?: prevSets.lastOrNull()
                     if (matchPrev != null) {
                         set.copy(
-                            weightKg = if (set.weightKg == 0.0 && !set.isCompleted) matchPrev.weightKg else set.weightKg,
-                            reps = if (!set.isCompleted && matchPrev.reps > 0) matchPrev.reps else set.reps,
                             previousWeightKg = matchPrev.weightKg,
                             previousReps = matchPrev.reps
                         )
@@ -911,18 +1040,13 @@ class NeverPaidRepositoryImpl(
 
     override fun updateActiveWorkout(workout: Workout) {
         val prevSignature = workoutStructureSignature(activeWorkoutFlow.value)
-        val allSets = workout.exercises.flatMap { it.sets }
-        val calcInputs = allSets.map {
-            SetCalculationInput(
-                weightKg = it.weightKg,
-                reps = it.reps,
-                type = it.setType,
-                completed = it.isCompleted && it.setType != "warmup"
-            )
-        }
-        val computedVolume = StrengthCalculator.calculateVolume(calcInputs)
+        val enrichedExercises = workout.exercises.map { enrichExerciseMetadata(it) }
+        val allSets = enrichedExercises.flatMap { it.sets }
+        val summary = SimpleWorkoutMath.summarizeWorkout(enrichedExercises, workout.durationSeconds)
+        val computedVolume = summary.totalVolumeKg
         val completedCount = allSets.count { it.isCompleted }
         val updated = workout.copy(
+            exercises = enrichedExercises,
             totalVolumeKg = computedVolume,
             completedSetsCount = completedCount
         )
@@ -964,22 +1088,29 @@ class NeverPaidRepositoryImpl(
         val startMs = if (current.startTimeEpochMs > 0) current.startTimeEpochMs else (nowMs - 1800_000L)
         val durationSec = ((nowMs - startMs) / 1000L).coerceAtLeast(60L)
 
-        // Filter exercises that have at least 1 completed set (or mark non-zero sets completed, matching ActiveWorkoutSheet.tsx)
-        val validExercises = current.exercises.mapNotNull { ex ->
-            val completedSets = ex.sets.filter { it.isCompleted || it.weightKg > 0.0 || it.reps > 0 }
-                .mapIndexed { idx, s ->
-                    s.copy(setNumber = idx + 1, isCompleted = true)
-                }
+        // Filter exercises that have completed sets (do not promote unchecked 0 kg placeholder template sets)
+        val validExercises = current.exercises.mapNotNull { rawEx ->
+            val ex = enrichExerciseMetadata(rawEx)
+            val hasExplicitlyCompleted = ex.sets.any { it.isCompleted }
+            val candidateSets = if (hasExplicitlyCompleted) {
+                ex.sets.filter { it.isCompleted }
+            } else {
+                ex.sets.filter { it.weightKg > 0.0 || (it.durationSeconds ?: 0) > 0 || (it.distanceMeters ?: 0.0) > 0.0 }
+            }
+            val completedSets = candidateSets.mapIndexed { idx, s ->
+                s.copy(setNumber = idx + 1, isCompleted = true)
+            }
             if (completedSets.isEmpty()) null else ex.copy(sets = completedSets)
         }
 
-        val totalVolume = validExercises.flatMap { it.sets }
-            .filter { it.setType != "warmup" }
-            .sumOf { it.weightKg * it.reps }
-        val totalSets = validExercises.sumOf { it.sets.size }
+        val summary = SimpleWorkoutMath.summarizeWorkout(validExercises, durationSec)
+        val totalVolume = summary.totalVolumeKg
+        val totalSets = validExercises.sumOf { ex -> ex.sets.count { it.setType != "warmup" } }
+            .takeIf { it > 0 } ?: validExercises.sumOf { it.sets.size }
 
         val finishedWorkout = current.copy(
             status = "completed",
+            finishedAt = PlatformBridge.formatDate(nowMs, "yyyy-MM-dd'T'HH:mm:ss'Z'"),
             endTimeEpochMs = nowMs,
             durationSeconds = durationSec,
             totalVolumeKg = totalVolume,
@@ -1056,12 +1187,73 @@ class NeverPaidRepositoryImpl(
 
     override fun getWorkoutHistory(): Flow<List<Workout>> = workoutHistoryFlow.asStateFlow()
 
+    private fun normalizeHistoryWorkout(raw: Workout): Workout {
+        val finished = raw.isFinished ||
+            raw.status.lowercase() in setOf("completed", "finished") ||
+            !raw.finishedAt.isNullOrBlank()
+        val parsedStartMs = if (raw.startTimeEpochMs > 0L) {
+            raw.startTimeEpochMs
+        } else {
+            runCatching { Instant.parse(raw.startedAt.trim()).toEpochMilliseconds() }.getOrDefault(0L)
+        }
+        val parsedEndMs = raw.endTimeEpochMs ?: raw.finishedAt?.takeIf { it.isNotBlank() }?.let {
+            runCatching { Instant.parse(it.trim()).toEpochMilliseconds() }.getOrNull()
+        }
+        val enrichedExercises = raw.exercises.mapIndexed { exIdx, ex ->
+            enrichExerciseMetadata(ex).copy(
+                instanceId = ex.instanceId.ifBlank { "${raw.id}-ex-$exIdx" },
+                orderIndex = ex.orderIndex.takeIf { it >= 0 } ?: exIdx,
+                sets = ex.sets.mapIndexed { sIdx, s ->
+                    s.copy(
+                        id = s.id.ifBlank { "${raw.id}-ex-$exIdx-s-$sIdx" },
+                        setNumber = if (s.setNumber > 0) s.setNumber else sIdx + 1,
+                        isCompleted = if (finished && ex.sets.none { it.isCompleted }) true else s.isCompleted
+                    )
+                }
+            )
+        }
+        val computedSummary = SimpleWorkoutMath.summarizeWorkout(enrichedExercises, raw.durationSeconds)
+        val effectiveVolume = if (raw.totalVolumeKg > 0.0 && !enrichedExercises.all {
+                SimpleWorkoutMath.isCardioOrDurationExercise(it.exerciseName, it.measurementType)
+            }
+        ) {
+            raw.totalVolumeKg
+        } else {
+            computedSummary.totalVolumeKg
+        }
+        val effectiveDuration = if (raw.durationSeconds > 0L) {
+            raw.durationSeconds
+        } else if (parsedEndMs != null && parsedStartMs > 0L && parsedEndMs > parsedStartMs) {
+            (parsedEndMs - parsedStartMs) / 1000L
+        } else {
+            0L
+        }
+        return raw.copy(
+            startTimeEpochMs = parsedStartMs,
+            endTimeEpochMs = parsedEndMs,
+            durationSeconds = effectiveDuration,
+            totalVolumeKg = effectiveVolume,
+            completedSetsCount = raw.completedSetsCount.takeIf { it > 0 } ?: computedSummary.completedSets,
+            exercises = enrichedExercises,
+            isFinished = finished
+        )
+    }
+
     override suspend fun refreshWorkoutHistory(): List<Workout> {
         val client = apiClient ?: return workoutHistoryFlow.value
-        val list = client.getWorkouts(limit = 50)
-        workoutHistoryFlow.value = list
-        DudaLocalStorage.setWorkoutHistory(list)
-        return list
+        val remoteRaw = client.getWorkouts(limit = 50)
+        val normalizedRemote = remoteRaw
+            .map { normalizeHistoryWorkout(it) }
+            .filter { it.isFinished }
+        val remoteIds = normalizedRemote.map { it.id }.toSet()
+        val localUnsynced = workoutHistoryFlow.value
+            .filter { it.isFinished && it.id !in remoteIds }
+            .map { normalizeHistoryWorkout(it) }
+        val merged = (normalizedRemote + localUnsynced)
+            .sortedByDescending { it.startTimeEpochMs }
+        workoutHistoryFlow.value = merged
+        DudaLocalStorage.setWorkoutHistory(merged)
+        return merged
     }
 
     override suspend fun deleteWorkoutFromHistory(workoutId: String) {
@@ -1177,12 +1369,19 @@ class NeverPaidRepositoryImpl(
         val rawRoutineId = workout.routineId ?: return
         if (workout.exercises.isEmpty()) return
 
+        val effectiveLookupId = routineForkAliases[rawRoutineId] ?: rawRoutineId
+        val sourceRoutine = userRoutinesFlow.value.find { it.id == effectiveLookupId || it.id == rawRoutineId }
+            ?: StandardExerciseCatalog.prebuiltRoutines.find { it.id == rawRoutineId }
+
         val resolvedExercises = workout.exercises.mapIndexed { idx, ex ->
+            val prevMatch = sourceRoutine?.exercises?.getOrNull(idx)?.takeIf { it.exerciseId == ex.exerciseId }
+                ?: sourceRoutine?.exercises?.find {
+                    it.exerciseId == ex.exerciseId || it.exerciseName.equals(ex.exerciseName, ignoreCase = true)
+                }
             val workingSets = ex.sets.filter { it.setType != "warmup" }
             val targetSets = (if (workingSets.isNotEmpty()) workingSets.size else ex.sets.size).coerceAtLeast(1)
-            val repVals = (if (workingSets.isNotEmpty()) workingSets else ex.sets).map { it.reps }.filter { it > 0 }
-            val minReps = repVals.minOrNull() ?: 8
-            val maxReps = (repVals.maxOrNull() ?: 12).coerceAtLeast(minReps)
+            val minReps = prevMatch?.targetRepsMin ?: 8
+            val maxReps = (prevMatch?.targetRepsMax ?: 12).coerceAtLeast(minReps)
             RoutineExercise(
                 exerciseId = ex.exerciseId,
                 exerciseName = ex.exerciseName,
@@ -1289,14 +1488,14 @@ class NeverPaidRepositoryImpl(
 
         val existingDay = targetProgram.days[dayIndex]
         val updatedDayExercises = workout.exercises.mapIndexed { idx, ex ->
-            val prevMatch = existingDay.exercises.find {
-                it.exerciseId == ex.exerciseId || it.exerciseName.equals(ex.exerciseName, ignoreCase = true)
-            }
+            val prevMatch = existingDay.exercises.getOrNull(idx)?.takeIf { it.exerciseId == ex.exerciseId }
+                ?: existingDay.exercises.find {
+                    it.exerciseId == ex.exerciseId || it.exerciseName.equals(ex.exerciseName, ignoreCase = true)
+                }
             val workingSets = ex.sets.filter { it.setType != "warmup" }
             val targetSets = (if (workingSets.isNotEmpty()) workingSets.size else ex.sets.size).coerceAtLeast(1)
-            val repVals = (if (workingSets.isNotEmpty()) workingSets else ex.sets).map { it.reps }.filter { it > 0 }
-            val minReps = repVals.minOrNull() ?: prevMatch?.targetRepsMin ?: 8
-            val maxReps = (repVals.maxOrNull() ?: prevMatch?.targetRepsMax ?: 12).coerceAtLeast(minReps)
+            val minReps = prevMatch?.targetRepsMin ?: 8
+            val maxReps = (prevMatch?.targetRepsMax ?: 12).coerceAtLeast(minReps)
             ProgramDayExercise(
                 id = prevMatch?.id.orEmpty(),
                 exerciseId = ex.exerciseId,
@@ -1340,19 +1539,37 @@ class NeverPaidRepositoryImpl(
                 templateSyncMutex.withLock {
                     try {
                         val resolvedId = programForkAliases[targetProgram.id] ?: targetProgram.id
-                        val saved = apiClient.updateProgram(
-                            programId = resolvedId,
-                            request = SaveProgramRequestDto(
-                                name = updatedProgram.name,
-                                description = updatedProgram.description,
-                                splitType = updatedProgram.splitType,
-                                daysPerWeek = updatedProgram.daysPerWeek.coerceAtLeast(updatedDays.size),
-                                level = updatedProgram.level,
-                                durationWeeks = updatedProgram.durationWeeks,
-                                isPublic = updatedProgram.isPublic,
-                                days = updatedDays
+                        val isOwnProgram = targetProgram.authorUserId.isNotBlank() &&
+                            targetProgram.authorUserId == currentUserFlow.value?.id &&
+                            !targetProgram.isPrebuilt
+                        val saved = if (resolvedId.startsWith("prebuilt-")) {
+                            apiClient.createProgram(
+                                SaveProgramRequestDto(
+                                    name = updatedProgram.name,
+                                    description = updatedProgram.description,
+                                    splitType = updatedProgram.splitType,
+                                    daysPerWeek = updatedProgram.daysPerWeek.coerceAtLeast(updatedDays.size),
+                                    level = updatedProgram.level,
+                                    durationWeeks = updatedProgram.durationWeeks,
+                                    isPublic = false,
+                                    days = updatedDays
+                                )
                             )
-                        )
+                        } else {
+                            apiClient.updateProgram(
+                                programId = resolvedId,
+                                request = SaveProgramRequestDto(
+                                    name = updatedProgram.name,
+                                    description = updatedProgram.description,
+                                    splitType = updatedProgram.splitType,
+                                    daysPerWeek = updatedProgram.daysPerWeek.coerceAtLeast(updatedDays.size),
+                                    level = updatedProgram.level,
+                                    durationWeeks = updatedProgram.durationWeeks,
+                                    isPublic = if (isOwnProgram) updatedProgram.isPublic else false,
+                                    days = updatedDays
+                                )
+                            )
+                        }
                         if (saved.id != resolvedId) {
                             programForkAliases[targetProgram.id] = saved.id
                             programForkAliases[resolvedId] = saved.id
@@ -1387,16 +1604,47 @@ class NeverPaidRepositoryImpl(
 
     override fun getInstalledProgramsFlow(): Flow<List<ActiveProgramBundle>> = installedProgramsFlow.asStateFlow()
 
+    private fun buildOfflineProgramsForTab(tab: String, splitType: String?, search: String?): List<TrainingProgram> {
+        val activeProgId = activeProgramBundleFlow.value?.program?.id
+        val custom = DudaLocalStorage.getCustomPrograms()
+        val prebuilt = StandardExerciseCatalog.prebuiltPrograms
+        val base = when (tab.lowercase()) {
+            "my_splits", "mine" -> custom
+            "community" -> custom.filter { it.isPublic } + prebuilt
+            else -> (prebuilt + custom).distinctBy { it.id }
+        }
+        return base.filter { p ->
+            val splitMatch = splitType.isNullOrBlank() || splitType.equals("all", ignoreCase = true) ||
+                p.splitType.equals(splitType, ignoreCase = true)
+            val searchMatch = search.isNullOrBlank() ||
+                p.name.contains(search, ignoreCase = true) ||
+                p.description.contains(search, ignoreCase = true)
+            splitMatch && searchMatch
+        }.map { p ->
+            p.copy(isActive = activeProgId != null && p.id == activeProgId)
+        }
+    }
+
     override suspend fun refreshPrograms(tab: String, splitType: String?, search: String?): List<TrainingProgram> {
-        val client = apiClient ?: return programsFlow.value
+        val client = apiClient
+        if (client == null || isGuestUser()) {
+            val offline = buildOfflineProgramsForTab(tab, splitType, search)
+            programsFlow.value = offline
+            return offline
+        }
         val activeProgId = activeProgramBundleFlow.value?.program?.id
         val list = try {
-            client.getPrograms(tab = tab, splitType = splitType, search = search).map { p ->
+            val remote = client.getPrograms(tab = tab, splitType = splitType, search = search).map { p ->
                 val isAct = activeProgId != null && p.id == activeProgId
                 p.copy(isActive = isAct)
             }
+            if (remote.isEmpty() && tab.lowercase() in setOf("library", "official", "all")) {
+                buildOfflineProgramsForTab(tab, splitType, search)
+            } else {
+                remote
+            }
         } catch (_: Exception) {
-            programsFlow.value.ifEmpty { DudaLocalStorage.getCustomPrograms() }
+            buildOfflineProgramsForTab(tab, splitType, search)
         }
         programsFlow.value = list
         return list
@@ -1450,6 +1698,7 @@ class NeverPaidRepositoryImpl(
     override suspend fun activateProgram(programId: String) {
         val localTarget = programsFlow.value.find { it.id == programId }
             ?: DudaLocalStorage.getCustomPrograms().find { it.id == programId }
+            ?: StandardExerciseCatalog.prebuiltPrograms.find { it.id == programId }
 
         if (localTarget != null) {
             val activeCopy = applyCustomProgramOverride(localTarget).copy(isActive = true)
@@ -1464,7 +1713,7 @@ class NeverPaidRepositoryImpl(
             programsFlow.value = programsFlow.value.map { it.copy(isActive = it.id == programId) }
         }
 
-        if (apiClient != null && !isGuestUser()) {
+        if (apiClient != null && !isGuestUser() && !programId.startsWith("prebuilt-prog-")) {
             try {
                 apiClient.installProgram(programId, setActive = true)
                 refreshActiveProgram()
@@ -1479,19 +1728,89 @@ class NeverPaidRepositoryImpl(
         refreshInstalledPrograms()
     }
 
+    override suspend fun advanceActiveProgramDay(): ActiveProgramBundle? {
+        val current = activeProgramBundleFlow.value ?: return null
+        val daysCount = current.program?.days?.size?.coerceAtLeast(1) ?: 1
+        val nextIndex = ((current.userProgram?.currentDayIndex ?: 0) + 1) % daysCount
+        val localAdvanced = current.copy(
+            userProgram = (current.userProgram ?: UserProgram(
+                id = "up-${current.program?.id ?: "active"}",
+                programId = current.program?.id.orEmpty(),
+                programName = current.program?.name.orEmpty(),
+                isActive = true,
+                currentDayIndex = nextIndex
+            )).copy(currentDayIndex = nextIndex)
+        )
+        activeProgramBundleFlow.value = localAdvanced
+        DudaLocalStorage.setActiveProgramBundle(localAdvanced)
+
+        if (apiClient != null && !isGuestUser() && current.program?.id?.startsWith("prebuilt-prog-") != true) {
+            try {
+                val remote = apiClient.advanceActiveProgramDay()
+                if (remote?.program != null) {
+                    val synced = remote.copy(program = remote.program.copy(isActive = true))
+                    activeProgramBundleFlow.value = synced
+                    DudaLocalStorage.setActiveProgramBundle(synced)
+                    return synced
+                }
+            } catch (_: Exception) {}
+        }
+        return localAdvanced
+    }
+
+    override suspend fun deactivateActiveProgram() {
+        activeProgramBundleFlow.value = null
+        DudaLocalStorage.setActiveProgramBundle(null)
+        programsFlow.value = programsFlow.value.map { it.copy(isActive = false) }
+        if (apiClient != null && !isGuestUser()) {
+            try {
+                apiClient.deactivateActiveProgram()
+            } catch (_: Exception) {}
+        }
+    }
+
     override suspend fun saveProgram(programId: String?, request: SaveProgramRequestDto): TrainingProgram {
-        val client = apiClient ?: throw IllegalStateException("API client required")
-        val saved = if (!programId.isNullOrBlank()) {
+        val client = apiClient
+        if (client == null || isGuestUser()) {
+            val saved = TrainingProgram(
+                id = programId ?: PlatformBridge.generateUuid(),
+                userId = currentUserFlow.value?.id ?: "guest_athlete",
+                authorName = currentUserFlow.value?.name ?: "Атлет",
+                name = request.name.trim(),
+                description = request.description.trim(),
+                splitType = request.splitType,
+                daysPerWeek = request.daysPerWeek,
+                level = request.level,
+                durationWeeks = request.durationWeeks,
+                isPublic = request.isPublic,
+                days = request.days
+            )
+            persistCustomProgramOverride(saved)
+            programsFlow.value = listOf(saved) + programsFlow.value.filterNot { it.id == saved.id }
+            return saved
+        }
+        val saved = if (!programId.isNullOrBlank() && !programId.startsWith("prebuilt-prog-")) {
             client.updateProgram(programId, request)
         } else {
             client.createProgram(request)
         }
+        persistCustomProgramOverride(saved)
         refreshPrograms(tab = "my_splits")
         return saved
     }
 
     override suspend fun deleteProgram(programId: String) {
-        apiClient?.deleteProgram(programId)
+        if (apiClient != null && !isGuestUser() && !programId.startsWith("prebuilt-prog-")) {
+            try {
+                apiClient.deleteProgram(programId)
+            } catch (_: Exception) {}
+        }
+        val updatedCustom = DudaLocalStorage.getCustomPrograms().filterNot { it.id == programId }
+        DudaLocalStorage.setCustomPrograms(updatedCustom)
+        if (activeProgramBundleFlow.value?.program?.id == programId) {
+            activeProgramBundleFlow.value = null
+            DudaLocalStorage.setActiveProgramBundle(null)
+        }
         programsFlow.value = programsFlow.value.filter { it.id != programId }
     }
 
@@ -1700,15 +2019,28 @@ class NeverPaidRepositoryImpl(
         return client.getFeedbackList()
     }
 
-    override suspend fun submitFeedback(category: String, title: String, description: String): FeedbackReport {
-        val client = apiClient ?: throw IllegalStateException("API client required")
-        val author = currentUserFlow.value?.name ?: "Атлет"
-        return client.submitFeedback(
-            CreateFeedbackRequestDto(
-                category = category,
+    override suspend fun submitFeedback(category: String, title: String, description: String, rating: Int): FeedbackReport {
+        val author = currentUserFlow.value?.name?.ifBlank { "Атлет" } ?: "Атлет"
+        val normalizedRating = rating.coerceIn(1, 5)
+        val client = apiClient
+        if (client == null || isGuestUser()) {
+            return FeedbackReport(
+                id = PlatformBridge.generateUuid(),
+                authorName = author,
+                category = category.ifBlank { "idea" },
                 title = title.trim(),
                 description = description.trim(),
-                authorName = author
+                rating = normalizedRating,
+                createdAt = PlatformBridge.formatDate(PlatformBridge.currentTimeMillis(), "yyyy-MM-dd")
+            )
+        }
+        return client.submitFeedback(
+            CreateFeedbackRequestDto(
+                category = category.ifBlank { "idea" },
+                title = title.trim(),
+                description = description.trim(),
+                authorName = author,
+                rating = normalizedRating
             )
         )
     }
@@ -1723,6 +2055,47 @@ class NeverPaidRepositoryImpl(
 
     override fun getDailyScheduleFlow(): Flow<DailyScheduleResponseDto?> = dailyScheduleFlow.asStateFlow()
 
+    private fun rebuildOfflineDailySchedule(date: String): DailyScheduleResponseDto {
+        val master = DudaLocalStorage.getOfflineTodosMaster()
+        val storedForDate = todosMapByDate[date]?.value ?: DudaLocalStorage.getTodos(date).orEmpty()
+        val combined = buildList {
+            val seen = mutableSetOf<String>()
+            for (t in master) {
+                if (t.isRecurring || t.scheduledDate == date) {
+                    if (seen.add(t.id)) add(t)
+                }
+            }
+            for (t in storedForDate) {
+                if (seen.add(t.id)) add(t)
+            }
+        }.map { t ->
+            val doneOnDate = if (t.isRecurring || t.completedDates.isNotEmpty()) {
+                date in t.completedDates
+            } else {
+                t.status == "completed"
+            }
+            t.copy(status = if (doneOnDate) "completed" else "pending")
+        }
+
+        val flow = todosMapByDate.getOrPut(date) { MutableStateFlow(combined) }
+        flow.value = combined
+        DudaLocalStorage.setTodos(date, combined)
+
+        val logs = DudaLocalStorage.getOfflineActivityLogs(date)
+        val completedCount = combined.count { it.isCompletedOn(date) }
+        val schedule = DailyScheduleResponseDto(
+            date = date,
+            totalTasks = combined.size,
+            completedTasks = completedCount,
+            totalPlannedMinutes = combined.sumOf { it.durationMinutes },
+            totalSpentMinutes = logs.sumOf { it.durationMinutes },
+            todos = combined,
+            recentLogs = logs
+        )
+        dailyScheduleFlow.value = schedule
+        return schedule
+    }
+
     override fun getTodos(date: String): Flow<List<TodoTask>> {
         val flow = todosMapByDate.getOrPut(date) {
             MutableStateFlow(DudaLocalStorage.getTodos(date).orEmpty())
@@ -1733,6 +2106,8 @@ class NeverPaidRepositoryImpl(
                     fetchDailySchedule(date)
                 } catch (_: Exception) {}
             }
+        } else {
+            rebuildOfflineDailySchedule(date)
         }
         return flow.asStateFlow()
     }
@@ -1740,31 +2115,41 @@ class NeverPaidRepositoryImpl(
     override suspend fun fetchDailySchedule(date: String): DailyScheduleResponseDto {
         val client = apiClient
         if (client != null && !isGuestUser()) {
-            val schedule = client.getDailySchedule(date)
-            dailyScheduleFlow.value = schedule
-            val flow = todosMapByDate.getOrPut(date) { MutableStateFlow(emptyList()) }
-            flow.value = schedule.todos
-            DudaLocalStorage.setTodos(date, schedule.todos)
-            return schedule
+            return try {
+                val schedule = client.getDailySchedule(date)
+                dailyScheduleFlow.value = schedule
+                val flow = todosMapByDate.getOrPut(date) { MutableStateFlow(emptyList()) }
+                flow.value = schedule.todos
+                DudaLocalStorage.setTodos(date, schedule.todos)
+                schedule
+            } catch (_: Exception) {
+                rebuildOfflineDailySchedule(date)
+            }
         } else {
-            val tasks = todosMapByDate[date]?.value ?: DudaLocalStorage.getTodos(date).orEmpty()
-            val completed = tasks.count { it.isCompleted }
-            return DailyScheduleResponseDto(
-                date = date,
-                totalTasks = tasks.size,
-                completedTasks = completed,
-                todos = tasks
-            )
+            return rebuildOfflineDailySchedule(date)
         }
     }
 
     override suspend fun fetchActivityLogs(date: String): List<ActivityLogItem> {
-        val client = apiClient ?: return emptyList()
-        return client.getActivityLogs(date)
+        val client = apiClient
+        if (client != null && !isGuestUser()) {
+            return try {
+                client.getActivityLogs(date)
+            } catch (_: Exception) {
+                DudaLocalStorage.getOfflineActivityLogs(date)
+            }
+        }
+        return DudaLocalStorage.getOfflineActivityLogs(date)
     }
 
     override suspend fun deleteActivityLog(logId: String, currentDate: String) {
-        apiClient?.deleteActivityLog(logId)
+        if (apiClient != null && !isGuestUser()) {
+            try {
+                apiClient.deleteActivityLog(logId)
+            } catch (_: Exception) {}
+        }
+        val filteredLogs = DudaLocalStorage.getOfflineActivityLogs(currentDate).filterNot { it.id == logId }
+        DudaLocalStorage.setOfflineActivityLogs(currentDate, filteredLogs)
         fetchDailySchedule(currentDate)
     }
 
@@ -1789,10 +2174,17 @@ class NeverPaidRepositoryImpl(
             )
             fetchDailySchedule(date)
         } else {
+            val normalizedTask = task.copy(
+                id = task.id.ifBlank { PlatformBridge.generateUuid() },
+                scheduledDate = date
+            )
+            val master = DudaLocalStorage.getOfflineTodosMaster().filterNot { it.id == normalizedTask.id } + normalizedTask
+            DudaLocalStorage.setOfflineTodosMaster(master)
             val flow = todosMapByDate.getOrPut(date) { MutableStateFlow(DudaLocalStorage.getTodos(date).orEmpty()) }
-            val updated = flow.value + task.copy(scheduledDate = date)
+            val updated = flow.value.filterNot { it.id == normalizedTask.id } + normalizedTask
             flow.value = updated
             DudaLocalStorage.setTodos(date, updated)
+            rebuildOfflineDailySchedule(date)
         }
     }
 
@@ -1811,23 +2203,31 @@ class NeverPaidRepositoryImpl(
             fetchDailySchedule(refreshDate)
             return saved
         } else {
+            val existing = DudaLocalStorage.getOfflineTodosMaster().find { it.id == todoId }
+                ?: todosMapByDate[refreshDate]?.value?.find { it.id == todoId }
             val item = TodoTask(
                 id = todoId ?: PlatformBridge.generateUuid(),
                 title = request.title,
                 description = request.description,
                 category = request.category,
                 priority = request.priority,
-                scheduledDate = request.scheduledDate,
+                status = existing?.status ?: "pending",
+                scheduledDate = request.scheduledDate.ifBlank { refreshDate },
                 startTime = request.startTime,
                 endTime = request.endTime,
                 durationMinutes = request.durationMinutes,
+                spentMinutes = existing?.spentMinutes ?: 0,
                 isRecurring = request.isRecurring,
-                recurrencePattern = request.recurrencePattern
+                recurrencePattern = request.recurrencePattern,
+                completedDates = existing?.completedDates ?: emptyList()
             )
+            val master = DudaLocalStorage.getOfflineTodosMaster().filterNot { it.id == item.id } + item
+            DudaLocalStorage.setOfflineTodosMaster(master)
             val flow = todosMapByDate.getOrPut(refreshDate) { MutableStateFlow(DudaLocalStorage.getTodos(refreshDate).orEmpty()) }
             val updated = flow.value.filter { it.id != item.id } + item
             flow.value = updated
             DudaLocalStorage.setTodos(refreshDate, updated)
+            rebuildOfflineDailySchedule(refreshDate)
             return item
         }
     }
@@ -1837,15 +2237,25 @@ class NeverPaidRepositoryImpl(
             apiClient.toggleTodo(taskId, date)
             fetchDailySchedule(date)
         } else {
-            val flow = todosMapByDate.getOrPut(date) { MutableStateFlow(DudaLocalStorage.getTodos(date).orEmpty()) }
-            val updated = flow.value.map { t ->
-                if (t.id == taskId) {
-                    val nextStatus = if (t.status == "completed") "pending" else "completed"
-                    t.copy(status = nextStatus)
-                } else t
+            val currentForDate = todosMapByDate[date]?.value ?: DudaLocalStorage.getTodos(date).orEmpty()
+            val masterList = DudaLocalStorage.getOfflineTodosMaster()
+            val targetTask = masterList.find { it.id == taskId } ?: currentForDate.find { it.id == taskId }
+            if (targetTask != null) {
+                val willComplete = !targetTask.isCompletedOn(date)
+                val nextDates = if (willComplete) targetTask.completedDates + date else targetTask.completedDates - date
+                val toggled = targetTask.copy(
+                    status = if (willComplete) "completed" else "pending",
+                    completedDates = nextDates
+                )
+                val updatedMaster = masterList.filterNot { it.id == taskId } + toggled
+                DudaLocalStorage.setOfflineTodosMaster(updatedMaster)
+                val flow = todosMapByDate.getOrPut(date) { MutableStateFlow(currentForDate) }
+                val updatedDateList = currentForDate.map { if (it.id == taskId) toggled else it }
+                    .let { list -> if (list.any { it.id == taskId }) list else list + toggled }
+                flow.value = updatedDateList
+                DudaLocalStorage.setTodos(date, updatedDateList)
             }
-            flow.value = updated
-            DudaLocalStorage.setTodos(date, updated)
+            rebuildOfflineDailySchedule(date)
         }
     }
 
@@ -1856,11 +2266,14 @@ class NeverPaidRepositoryImpl(
             apiClient.deleteTodo(taskId)
             fetchDailySchedule(currentDate)
         } else {
+            val master = DudaLocalStorage.getOfflineTodosMaster().filterNot { it.id == taskId }
+            DudaLocalStorage.setOfflineTodosMaster(master)
             todosMapByDate.forEach { (d, flow) ->
                 val filtered = flow.value.filter { it.id != taskId }
                 flow.value = filtered
                 DudaLocalStorage.setTodos(d, filtered)
             }
+            rebuildOfflineDailySchedule(currentDate)
         }
     }
 
@@ -2348,6 +2761,7 @@ class NeverPaidRepositoryImpl(
     override fun observeFocusAlarmRinging(): Flow<Boolean> = focusAlarmRingingFlow.asStateFlow()
 
     override fun setFocusSplitStrategy(strategy: String) {
+        syncFocusTimerFromClock()
         val st = focusTimerFlow.value
         val rounds = calculatePomodoroRounds(st.targetTotalMinutes, strategy)
         val roundIdx = st.pomodoroRound.coerceAtMost(rounds.size)
@@ -2362,6 +2776,7 @@ class NeverPaidRepositoryImpl(
             pomodoroRound = roundIdx,
             workDurationSec = roundSec,
             secondsRemaining = rem,
+            elapsedBeforePauseSec = if (st.isRunning && isWork) st.secondsElapsedTotal else st.elapsedBeforePauseSec,
             runningSinceEpochMs = if (st.isRunning && isWork) now else st.runningSinceEpochMs,
             phaseEndEpochMs = if (st.isRunning && isWork) now + rem * 1000L else st.phaseEndEpochMs
         )
@@ -2396,21 +2811,49 @@ class NeverPaidRepositoryImpl(
         val today = dailyScheduleFlow.value?.date
             ?: PlatformBridge.formatDate(nowProvider(), "yyyy-MM-dd")
 
-        if (apiClient != null) {
-            apiClient.logFocusSession(
-                LogFocusSessionRequestDto(
-                    todoId = st.todoId,
-                    taskTitle = st.taskTitle,
-                    category = st.category,
-                    durationMinutes = durationMins,
-                    sessionType = st.mode,
-                    notes = notes,
-                    markCompleted = markCompleted,
-                    date = today
+        if (apiClient != null && !isGuestUser()) {
+            try {
+                apiClient.logFocusSession(
+                    LogFocusSessionRequestDto(
+                        todoId = st.todoId,
+                        taskTitle = st.taskTitle,
+                        category = st.category,
+                        durationMinutes = durationMins,
+                        sessionType = st.mode,
+                        notes = notes,
+                        markCompleted = markCompleted,
+                        date = today
+                    )
                 )
-            )
-            fetchDailySchedule(today)
+                fetchDailySchedule(today)
+                discardFocusTimer()
+                return
+            } catch (_: Exception) {}
         }
+
+        val nowIso = PlatformBridge.formatDate(nowProvider(), "yyyy-MM-dd'T'HH:mm:ss'Z'")
+        val logItem = ActivityLogItem(
+            id = PlatformBridge.generateUuid(),
+            todoId = st.todoId,
+            taskTitle = st.taskTitle.ifBlank { currentFocusStrings().focusSessionDefault },
+            category = st.category,
+            durationMinutes = durationMins,
+            sessionType = st.mode,
+            startedAt = nowIso,
+            endedAt = nowIso,
+            notes = notes
+        )
+        val existingLogs = DudaLocalStorage.getOfflineActivityLogs(today)
+        DudaLocalStorage.setOfflineActivityLogs(today, listOf(logItem) + existingLogs)
+        val todoId = st.todoId
+        if (!todoId.isNullOrBlank() && markCompleted) {
+            val currentTasks = todosMapByDate[today]?.value ?: DudaLocalStorage.getTodos(today).orEmpty()
+            val target = currentTasks.find { it.id == todoId }
+            if (target != null && !target.isCompletedOn(today)) {
+                toggleTodo(todoId, today)
+            }
+        }
+        rebuildOfflineDailySchedule(today)
         discardFocusTimer()
     }
 
@@ -2444,22 +2887,24 @@ class NeverPaidRepositoryImpl(
 
     private fun cachedNutritionSummary(date: String): DailyNutritionSummaryDto {
         val meals = mealLogsFlow.value.filter { mealDate(it) == date }
+        val prefs = preferencesFlow.value
         val user = currentUserFlow.value
+        val targetCal = prefs.calorieTarget.takeIf { it > 0 } ?: user?.targetCalories ?: 2500
+        val targetProt = prefs.proteinTargetG.takeIf { it > 0 }?.toDouble() ?: user?.targetProteinG?.toDouble() ?: 175.0
+        val targetCarbs = prefs.carbsTargetG.takeIf { it > 0 }?.toDouble() ?: user?.targetCarbsG?.toDouble() ?: 250.0
+        val targetFat = prefs.fatsTargetG.takeIf { it > 0 }?.toDouble() ?: user?.targetFatG?.toDouble() ?: 75.0
         return DailyNutritionSummaryDto(
             date = date,
             totalCalories = meals.sumOf { it.calories },
             totalProteinG = meals.sumOf { it.proteinG },
             totalCarbsG = meals.sumOf { it.carbsG },
             totalFatG = meals.sumOf { it.fatG },
+            targetCalories = targetCal,
+            targetProteinG = targetProt,
+            targetCarbsG = targetCarbs,
+            targetFatG = targetFat,
             meals = meals
-        ).let { summary ->
-            summary.copy(
-                targetCalories = user?.targetCalories ?: summary.targetCalories,
-                targetProteinG = user?.targetProteinG?.toDouble() ?: summary.targetProteinG,
-                targetCarbsG = user?.targetCarbsG?.toDouble() ?: summary.targetCarbsG,
-                targetFatG = user?.targetFatG?.toDouble() ?: summary.targetFatG
-            )
-        }
+        )
     }
 
     override suspend fun refreshNutritionToday(): DailyNutritionSummaryDto =
@@ -2467,6 +2912,7 @@ class NeverPaidRepositoryImpl(
 
     override suspend fun refreshDailyNutrition(date: String): DailyNutritionSummaryDto {
         val client = apiClient
+        val prefs = preferencesFlow.value
         val user = currentUserFlow.value
         val summary = if (client != null && !isGuestUser()) {
             val remote = client.getNutritionToday(date)
@@ -2477,10 +2923,10 @@ class NeverPaidRepositoryImpl(
             DudaLocalStorage.setMealLogs(updated)
             remote.copy(
                 meals = datedMeals,
-                targetCalories = user?.targetCalories ?: remote.targetCalories,
-                targetProteinG = (user?.targetProteinG ?: remote.targetProteinG.toInt()).toDouble(),
-                targetCarbsG = (user?.targetCarbsG ?: remote.targetCarbsG.toInt()).toDouble(),
-                targetFatG = (user?.targetFatG ?: remote.targetFatG.toInt()).toDouble()
+                targetCalories = prefs.calorieTarget.takeIf { it > 0 } ?: user?.targetCalories ?: remote.targetCalories,
+                targetProteinG = prefs.proteinTargetG.takeIf { it > 0 }?.toDouble() ?: (user?.targetProteinG ?: remote.targetProteinG.toInt()).toDouble(),
+                targetCarbsG = prefs.carbsTargetG.takeIf { it > 0 }?.toDouble() ?: (user?.targetCarbsG ?: remote.targetCarbsG.toInt()).toDouble(),
+                targetFatG = prefs.fatsTargetG.takeIf { it > 0 }?.toDouble() ?: (user?.targetFatG ?: remote.targetFatG.toInt()).toDouble()
             )
         } else {
             cachedNutritionSummary(date)
@@ -2489,16 +2935,27 @@ class NeverPaidRepositoryImpl(
         return summary
     }
 
+    private fun resolveLoggedAtIso(meal: MealLog): String {
+        if (meal.loggedAt.isNotBlank()) return meal.loggedAt
+        val today = PlatformBridge.formatDate(PlatformBridge.currentTimeMillis(), "yyyy-MM-dd")
+        return if (meal.date.isBlank() || meal.date == today) {
+            kotlinx.datetime.Instant.fromEpochMilliseconds(PlatformBridge.currentTimeMillis()).toString()
+        } else {
+            runCatching {
+                kotlinx.datetime.LocalDate.parse(meal.date).atTime(12, 0)
+                    .toInstant(kotlinx.datetime.TimeZone.currentSystemDefault()).toString()
+            }.getOrElse {
+                kotlinx.datetime.Instant.fromEpochMilliseconds(PlatformBridge.currentTimeMillis()).toString()
+            }
+        }
+    }
+
     override suspend fun addMealLog(meal: MealLog) {
+        val loggedIso = resolveLoggedAtIso(meal)
         val savedMeal = if (apiClient != null && !isGuestUser()) {
             apiClient.saveMealLog(
                 SaveMealRequestDto(
-                    loggedAt = if (meal.date == PlatformBridge.formatDate(PlatformBridge.currentTimeMillis(), "yyyy-MM-dd")) {
-                        kotlinx.datetime.Instant.fromEpochMilliseconds(PlatformBridge.currentTimeMillis()).toString()
-                    } else {
-                        kotlinx.datetime.LocalDate.parse(meal.date).atTime(12, 0)
-                            .toInstant(kotlinx.datetime.TimeZone.currentSystemDefault()).toString()
-                    },
+                    loggedAt = loggedIso,
                     mealType = meal.mealType,
                     name = meal.name,
                     calories = meal.calories,
@@ -2509,13 +2966,42 @@ class NeverPaidRepositoryImpl(
                 )
             ).copy(date = meal.date)
         } else {
-            meal
+            meal.copy(loggedAt = loggedIso)
         }
-        // The POST response is authoritative. A failed follow-up GET must not
-        // make a successful save look failed and invite a duplicate submission.
         val updated = mealLogsFlow.value.filterNot { it.id == savedMeal.id } + savedMeal
         mealLogsFlow.value = updated
         DudaLocalStorage.setMealLogs(updated)
+        nutritionSummaryFlow.value = cachedNutritionSummary(meal.date)
+    }
+
+    override suspend fun updateMealLog(meal: MealLog) {
+        val existing = mealLogsFlow.value.find { it.id == meal.id }
+        val loggedIso = existing?.loggedAt?.takeIf { it.isNotBlank() } ?: resolveLoggedAtIso(meal)
+        val savedMeal = if (apiClient != null && !isGuestUser()) {
+            apiClient.updateMealLog(
+                mealId = meal.id,
+                request = SaveMealRequestDto(
+                    loggedAt = loggedIso,
+                    mealType = meal.mealType,
+                    name = meal.name,
+                    calories = meal.calories,
+                    proteinG = meal.proteinG,
+                    carbsG = meal.carbsG,
+                    fatG = meal.fatG,
+                    items = meal.items
+                )
+            ).copy(date = meal.date)
+        } else {
+            meal.copy(loggedAt = loggedIso)
+        }
+        val replaced = mealLogsFlow.value.map { item ->
+            if (item.id == meal.id) savedMeal else item
+        }.let { list ->
+            val deduped = list.distinctBy { it.id }
+            if (deduped.any { it.id == savedMeal.id }) deduped else deduped + savedMeal
+        }
+        mealLogsFlow.value = replaced
+        DudaLocalStorage.setMealLogs(replaced)
         nutritionSummaryFlow.value = cachedNutritionSummary(meal.date)
     }
 
@@ -2593,13 +3079,45 @@ class NeverPaidRepositoryImpl(
     override fun getCoachSuggestions(): Flow<List<String>> = coachSuggestionsFlow.asStateFlow()
 
     override suspend fun refreshCoachData() {
-        val client = apiClient ?: return
+        val savedReadiness = DudaLocalStorage.getLatestReadinessAssessment()
+        val client = apiClient
+        if (client == null || isGuestUser()) {
+            if (savedReadiness != null) {
+                coachInsightFlow.value = coachInsightFlow.value.copy(
+                    readinessScore = savedReadiness.score,
+                    fatigueWarning = savedReadiness.score < 50
+                )
+            }
+            return
+        }
         try {
-            coachInsightFlow.value = client.getCoachInsights()
+            val remote = client.getCoachInsights()
+            coachInsightFlow.value = if (savedReadiness != null && remote.readinessScore <= 0) {
+                remote.copy(
+                    readinessScore = savedReadiness.score,
+                    fatigueWarning = savedReadiness.score < 50
+                )
+            } else {
+                remote
+            }
         } catch (_: Exception) {}
         try {
             chatMessagesFlow.value = client.getCoachMessages()
         } catch (_: Exception) {}
+    }
+
+    override suspend fun submitReadinessAssessment(assessment: ReadinessAssessment) {
+        DudaLocalStorage.setLatestReadinessAssessment(assessment)
+        val status = when {
+            assessment.score >= 75 -> "optimal"
+            assessment.score >= 50 -> "moderate"
+            else -> "fatigued"
+        }
+        coachInsightFlow.value = coachInsightFlow.value.copy(
+            readinessScore = assessment.score,
+            recoveryStatus = status,
+            fatigueWarning = assessment.score < 50
+        )
     }
 
     override suspend fun sendCoachChatMessage(text: String): ChatMessage {
@@ -2708,15 +3226,22 @@ class NeverPaidRepositoryImpl(
                 id = PlatformBridge.generateUuid(),
                 logDate = request.logDate,
                 weightKg = request.weightKg,
-                heightCm = request.heightCm ?: 178.0,
+                heightCm = request.heightCm ?: currentUserFlow.value?.heightCm ?: 0.0,
                 bodyFatPercent = request.bodyFatPercentage,
                 waistCm = request.waistCm,
                 chestCm = request.chestCm,
                 armsCm = request.armsCm,
+                thighsCm = request.thighsCm,
+                calvesCm = request.calvesCm,
                 neckCm = request.neckCm,
+                hipCm = request.hipCm,
+                shouldersCm = request.shouldersCm,
+                wristCm = request.wristCm,
+                ankleCm = request.ankleCm,
+                notes = request.notes,
                 dateEpochMs = PlatformBridge.currentTimeMillis()
             )
-            val updated = bodyMeasurementsFlow.value + m
+            val updated = bodyMeasurementsFlow.value.filterNot { it.logDate == m.logDate } + m
             bodyMeasurementsFlow.value = updated
             DudaLocalStorage.setBodyMeasurements(updated)
             m
@@ -2740,8 +3265,54 @@ class NeverPaidRepositoryImpl(
     override fun getUserPreferences(): Flow<UserPreferencesData> = preferencesFlow.asStateFlow()
 
     override suspend fun updatePreferences(preferences: UserPreferencesData) {
+        val prev = preferencesFlow.value
         preferencesFlow.value = preferences
         DudaLocalStorage.setUserPreferences(preferences)
+        updateUserStatsLocal { u ->
+            u.copy(
+                targetCalories = preferences.calorieTarget,
+                targetProteinG = preferences.proteinTargetG,
+                targetCarbsG = preferences.carbsTargetG,
+                targetFatG = preferences.fatsTargetG,
+                heightCm = preferences.heightCm.takeIf { it > 0.0 } ?: u.heightCm,
+                targetWeightKg = preferences.targetWeightKg.takeIf { it > 0.0 } ?: u.targetWeightKg,
+                gender = preferences.gender,
+                dietGoal = preferences.goalType
+            )
+        }
+        nutritionSummaryFlow.value?.date?.let { date ->
+            nutritionSummaryFlow.value = cachedNutritionSummary(date)
+        }
         activeWorkoutFlow.value?.let { publishLiveWorkoutWidget(it) }
+
+        val goalsChanged = prev.calorieTarget != preferences.calorieTarget ||
+            prev.proteinTargetG != preferences.proteinTargetG ||
+            prev.carbsTargetG != preferences.carbsTargetG ||
+            prev.fatsTargetG != preferences.fatsTargetG ||
+            prev.waterGoalMl != preferences.waterGoalMl ||
+            prev.heightCm != preferences.heightCm ||
+            prev.targetWeightKg != preferences.targetWeightKg ||
+            prev.age != preferences.age ||
+            prev.gender != preferences.gender
+
+        if (goalsChanged && apiClient != null && !isGuestUser()) {
+            scope.launch {
+                try {
+                    apiClient.updateProfileMe(
+                        UpdateProfileMeRequestDto(
+                            heightCm = preferences.heightCm.takeIf { it > 0.0 },
+                            age = preferences.age.takeIf { it > 0 },
+                            gender = preferences.gender,
+                            targetWeightKg = preferences.targetWeightKg.takeIf { it > 0.0 },
+                            calorieTarget = preferences.calorieTarget,
+                            proteinTargetG = preferences.proteinTargetG,
+                            carbsTargetG = preferences.carbsTargetG,
+                            fatTargetG = preferences.fatsTargetG,
+                            waterGoalMl = preferences.waterGoalMl
+                        )
+                    )
+                } catch (_: Exception) {}
+            }
+        }
     }
 }

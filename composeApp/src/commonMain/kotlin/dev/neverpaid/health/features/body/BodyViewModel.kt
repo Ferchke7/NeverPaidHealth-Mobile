@@ -17,6 +17,8 @@ class BodyViewModel(
     initialState = BodyUiState(isLoading = true)
 ) {
 
+    private var hasManualCalc: Boolean = false
+
     init {
         observeBodyStreams()
         refreshRemoteBodyLogs()
@@ -27,6 +29,7 @@ class BodyViewModel(
             BodyUiAction.OnOpenAddDialog -> updateState { copy(isAddDialogOpen = true) }
             BodyUiAction.OnDismissAddDialog -> updateState { copy(isAddDialogOpen = false) }
             is BodyUiAction.OnSaveFullMeasurement -> {
+                if (action.weightKg <= 0.0) return
                 updateState { copy(isAddDialogOpen = false) }
                 launchGuarded(
                     onError = { err ->
@@ -39,11 +42,19 @@ class BodyViewModel(
                         SaveBodyLogRequestDto(
                             logDate = today,
                             weightKg = action.weightKg,
-                            heightCm = action.heightCm,
+                            heightCm = action.heightCm.coerceAtLeast(0.0),
                             bodyFatPercentage = action.bodyFatPct,
+                            neckCm = action.neckCm,
                             waistCm = action.waistCm,
+                            hipCm = action.hipCm,
+                            shouldersCm = action.shouldersCm,
+                            wristCm = action.wristCm,
+                            ankleCm = action.ankleCm,
                             chestCm = action.chestCm,
-                            armsCm = action.bicepsCm
+                            armsCm = action.bicepsCm,
+                            thighsCm = action.thighsCm,
+                            calvesCm = action.calvesCm,
+                            notes = action.notes
                         )
                     )
                     sendEffect(BodyUiEffect.ShowToast("Замер сохранён"))
@@ -64,6 +75,7 @@ class BodyViewModel(
                 updateState { copy(showBmiCalculator = !showBmiCalculator) }
             }
             is BodyUiAction.OnUpdateBmiParams -> {
+                hasManualCalc = true
                 recalculateBmrTdee(
                     gender = action.gender,
                     age = action.age,
@@ -79,7 +91,8 @@ class BodyViewModel(
                 updateState { copy(isTargetWeightModalOpen = false) }
             }
             is BodyUiAction.OnSaveTargetWeight -> {
-                updateState { copy(isTargetWeightModalOpen = false, targetWeightKg = action.targetKg) }
+                val validTarget = action.targetKg?.takeIf { it > 0.0 }
+                updateState { copy(isTargetWeightModalOpen = false, targetWeightKg = validTarget) }
                 launchGuarded(
                     onError = { err ->
                         sendError(err)
@@ -87,8 +100,38 @@ class BodyViewModel(
                     }
                 ) {
                     val prefs = repository.getUserPreferences().first()
-                    repository.updateProfilePreferences(prefs.copy(targetWeightKg = action.targetKg ?: 75.0))
+                    repository.updateProfilePreferences(prefs.copy(targetWeightKg = validTarget ?: 0.0))
                     sendEffect(BodyUiEffect.ShowToast("Целевой вес обновлён"))
+                }
+            }
+            is BodyUiAction.OnSaveBodyAndCalorieGoals -> {
+                val validTarget = action.targetKg?.takeIf { it > 0.0 }
+                val nextCal = action.calorieTarget?.takeIf { it in 800..10000 }
+                updateState {
+                    copy(
+                        isTargetWeightModalOpen = false,
+                        targetWeightKg = validTarget,
+                        calorieTarget = nextCal ?: calorieTarget
+                    )
+                }
+                launchGuarded(
+                    onError = { err ->
+                        sendError(err)
+                        sendEffect(BodyUiEffect.ShowToast(err.message ?: "Ошибка сохранения целей"))
+                    }
+                ) {
+                    val prefs = repository.getUserPreferences().first()
+                    val updatedCal = nextCal ?: prefs.calorieTarget
+                    repository.updateProfilePreferences(
+                        prefs.copy(
+                            targetWeightKg = validTarget ?: 0.0,
+                            calorieTarget = updatedCal
+                        )
+                    )
+                    if (nextCal != null) {
+                        repository.updateUserStatsLocal { it.copy(targetCalories = nextCal) }
+                    }
+                    sendEffect(BodyUiEffect.ShowToast("Цели сохранены"))
                 }
             }
         }
@@ -100,23 +143,26 @@ class BodyViewModel(
             repository.getUserPreferences()
         ) { list, prefs ->
             val sorted = list.sortedBy { it.loggedDate }
-            val firstWeight = sorted.firstOrNull()?.weightKg ?: 80.0
             val latest = sorted.lastOrNull()
-            val latestWeight = latest?.weightKg ?: currentState.latestWeightKg
-            val height = latest?.heightCm?.takeIf { it > 0 } ?: currentState.heightCm
-            val weights = sorted.map { it.weightKg }
-            val movingAvg = StrengthCalculator.calculate7DayMovingAverage(weights)
-            val bmi = StrengthCalculator.calculateBMI(latestWeight, height) ?: 24.5
+            val firstWeight = sorted.firstOrNull()?.weightKg ?: 0.0
+            val latestWeight = latest?.weightKg ?: if (hasManualCalc) currentState.latestWeightKg else 0.0
+            val height = latest?.heightCm?.takeIf { it > 0.0 } ?: if (hasManualCalc) currentState.heightCm else 0.0
+            val weights = sorted.map { it.weightKg }.filter { it > 0.0 }
+            val movingAvg = if (weights.isNotEmpty()) StrengthCalculator.calculate7DayMovingAverage(weights) else null
 
-            val bmr = computeMifflinBmr(currentState.gender, latestWeight, height, currentState.age)
-            val tdee = (bmr * currentState.activityMultiplier).roundToInt()
+            val effectiveAge = currentState.age.takeIf { it > 0 } ?: 26
+            val hasBothWeightAndHeight = latestWeight > 0.0 && height > 0.0
+            val bmi = if (hasBothWeightAndHeight) (StrengthCalculator.calculateBMI(latestWeight, height) ?: 0.0) else 0.0
+            val bmr = if (hasBothWeightAndHeight) computeMifflinBmr(currentState.gender, latestWeight, height, effectiveAge) else 0
+            val tdee = if (bmr > 0) (bmr * currentState.activityMultiplier).roundToInt() else 0
 
             updateState {
                 copy(
                     measurements = sorted.reversed(),
                     startWeightKg = firstWeight,
                     latestWeightKg = latestWeight,
-                    targetWeightKg = prefs.targetWeightKg,
+                    targetWeightKg = prefs.targetWeightKg.takeIf { it > 0.0 },
+                    calorieTarget = prefs.calorieTarget,
                     movingAverage7DayKg = movingAvg,
                     heightCm = height,
                     bmi = bmi,
@@ -145,13 +191,15 @@ class BodyViewModel(
         weightKg: Double,
         activity: Double
     ) {
-        val bmi = StrengthCalculator.calculateBMI(weightKg, heightCm) ?: 24.5
-        val bmr = computeMifflinBmr(gender, weightKg, heightCm, age)
+        if (weightKg <= 0.0 || heightCm <= 0.0) return
+        val safeAge = age.takeIf { it > 0 } ?: 26
+        val bmi = StrengthCalculator.calculateBMI(weightKg, heightCm) ?: 0.0
+        val bmr = computeMifflinBmr(gender, weightKg, heightCm, safeAge)
         val tdee = (bmr * activity).roundToInt()
         updateState {
             copy(
                 gender = gender,
-                age = age,
+                age = safeAge,
                 heightCm = heightCm,
                 latestWeightKg = weightKg,
                 activityMultiplier = activity,

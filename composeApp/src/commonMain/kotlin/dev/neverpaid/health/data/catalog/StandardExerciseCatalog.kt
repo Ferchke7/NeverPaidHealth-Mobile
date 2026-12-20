@@ -1,8 +1,11 @@
 package dev.neverpaid.health.data.catalog
 
 import dev.neverpaid.health.domain.model.Exercise
+import dev.neverpaid.health.domain.model.ProgramDay
+import dev.neverpaid.health.domain.model.ProgramDayExercise
 import dev.neverpaid.health.domain.model.Routine
 import dev.neverpaid.health.domain.model.RoutineExercise
+import dev.neverpaid.health.domain.model.TrainingProgram
 
 object StandardExerciseCatalog {
 
@@ -59,6 +62,7 @@ object StandardExerciseCatalog {
             primaryMuscleGroup = "back",
             secondaryMuscleGroups = listOf("biceps"),
             equipment = "bodyweight",
+            measurementType = "bodyweight_reps",
             instructionsList = listOf(
                 "Возьмитесь за перекладину хватом чуть шире плеч.",
                 "Подтянитесь грудью к перекладине, опуская лопатки вниз."
@@ -139,15 +143,28 @@ object StandardExerciseCatalog {
             )
         ),
         Exercise(
+            id = "80000000-0000-0000-0000-000000000001",
+            name = "Plank",
+            sourceId = "Plank",
+            primaryMuscleGroup = "core",
+            secondaryMuscleGroups = listOf("shoulders", "glutes"),
+            equipment = "bodyweight",
+            measurementType = "duration",
+            category = "isolation",
+            instructionsList = listOf(
+                "Удерживайте прямую линию корпуса на предплечьях, напрягая пресс и ягодицы."
+            )
+        ),
+        Exercise(
             id = "91000000-0000-0000-0000-000000000001",
             name = "Treadmill Running",
             primaryMuscleGroup = "cardio",
             secondaryMuscleGroups = listOf("legs", "core"),
             equipment = "cardio",
-            measurementType = "time",
+            measurementType = "distance_duration",
             category = "cardio",
             instructionsList = listOf(
-                "Ровный темп бега или интервалы. В поле повторений можно указать минуты, а в поле веса — дистанцию (км)."
+                "Ровный темп бега или интервалы. Указывайте дистанцию в км и время в минутах."
             )
         ),
         Exercise(
@@ -156,7 +173,7 @@ object StandardExerciseCatalog {
             primaryMuscleGroup = "cardio",
             secondaryMuscleGroups = listOf("quads", "calves"),
             equipment = "cardio",
-            measurementType = "time",
+            measurementType = "distance_duration",
             category = "cardio",
             instructionsList = listOf(
                 "Велотренажёр в зоне жиросжигания или темповой интервал."
@@ -168,7 +185,7 @@ object StandardExerciseCatalog {
             primaryMuscleGroup = "cardio",
             secondaryMuscleGroups = listOf("back", "legs", "core"),
             equipment = "cardio",
-            measurementType = "time",
+            measurementType = "distance_duration",
             category = "cardio",
             instructionsList = listOf(
                 "Гребной тренажёр: мощный толчок ногами, затем тяга к груди."
@@ -180,7 +197,7 @@ object StandardExerciseCatalog {
             primaryMuscleGroup = "cardio",
             secondaryMuscleGroups = listOf("calves", "shoulders"),
             equipment = "cardio",
-            measurementType = "time",
+            measurementType = "duration",
             category = "cardio",
             instructionsList = listOf(
                 "Прыжки на скакалке интервалами для выносливости и координации."
@@ -192,7 +209,7 @@ object StandardExerciseCatalog {
             primaryMuscleGroup = "cardio",
             secondaryMuscleGroups = listOf("glutes", "calves"),
             equipment = "cardio",
-            measurementType = "time",
+            measurementType = "distance_duration",
             category = "cardio",
             instructionsList = listOf(
                 "Ходьба в гору на дорожке (наклон 8–12%, скорость 5–6 км/ч)."
@@ -204,7 +221,7 @@ object StandardExerciseCatalog {
             primaryMuscleGroup = "core",
             secondaryMuscleGroups = listOf("back", "legs", "shoulders"),
             equipment = "bodyweight",
-            measurementType = "time",
+            measurementType = "duration",
             category = "other",
             instructionsList = listOf(
                 "Растяжка и мобильность суставов после тренировки или в день восстановления."
@@ -310,8 +327,172 @@ object StandardExerciseCatalog {
             isPrebuilt = true,
             category = "Other",
             exercises = listOf(
-                RoutineExercise("91000000-0000-0000-0000-000000000006", "Mobility & Stretching", 0, 3, 10, 15),
+                RoutineExercise("91000000-0000-0000-0000-000000000006", "Mobility & Stretching", 0, 3, 60, 90),
                 RoutineExercise("91000000-0000-0000-0000-000000000005", "Incline Walking", 1, 1, 15, 20)
+            )
+        )
+    )
+
+    val prebuiltPrograms: List<TrainingProgram> = listOf(
+        TrainingProgram(
+            id = "prebuilt-prog-ul-4d",
+            authorName = "duda Science",
+            name = "Upper / Lower Hypertrophy (4 дня)",
+            description = "Сбалансированный 4-дневный сплит Верх/Низ с оптимальной частотой стимуляции мышц 2 раза в неделю.",
+            splitType = "upper_lower",
+            daysPerWeek = 4,
+            level = "intermediate",
+            durationWeeks = 8,
+            isPublic = true,
+            isPrebuilt = true,
+            likesCount = 128,
+            installsCount = 340,
+            days = listOf(
+                ProgramDay(
+                    id = "ul-d1",
+                    dayNumber = 1,
+                    name = "Upper A — Силовой верх",
+                    exercises = listOf(
+                        ProgramDayExercise("ul-1-1", "10000000-0000-0000-0000-000000000001", "Barbell Bench Press", 0, 4, 6, 8),
+                        ProgramDayExercise("ul-1-2", "20000000-0000-0000-0000-000000000002", "Barbell Bent Over Row", 1, 4, 6, 8),
+                        ProgramDayExercise("ul-1-3", "50000000-0000-0000-0000-000000000001", "Overhead Press", 2, 3, 8, 10),
+                        ProgramDayExercise("ul-1-4", "20000000-0000-0000-0000-000000000003", "Pull Up", 3, 3, 8, 12),
+                        ProgramDayExercise("ul-1-5", "60000000-0000-0000-0000-000000000001", "Barbell Bicep Curl", 4, 3, 10, 12)
+                    )
+                ),
+                ProgramDay(
+                    id = "ul-d2",
+                    dayNumber = 2,
+                    name = "Lower A — Присед и Квадрицепс",
+                    exercises = listOf(
+                        ProgramDayExercise("ul-2-1", "30000000-0000-0000-0000-000000000001", "Barbell Squat", 0, 4, 5, 8),
+                        ProgramDayExercise("ul-2-2", "40000000-0000-0000-0000-000000000001", "Romanian Deadlift", 1, 3, 8, 10),
+                        ProgramDayExercise("ul-2-3", "30000000-0000-0000-0000-000000000003", "Leg Press", 2, 3, 10, 12),
+                        ProgramDayExercise("ul-2-4", "80000000-0000-0000-0000-000000000001", "Plank", 3, 3, 45, 60)
+                    )
+                ),
+                ProgramDay(
+                    id = "ul-d3",
+                    dayNumber = 3,
+                    name = "День активного восстановления",
+                    isRestDay = true
+                ),
+                ProgramDay(
+                    id = "ul-d4",
+                    dayNumber = 4,
+                    name = "Upper B — Гипертрофия верха",
+                    exercises = listOf(
+                        ProgramDayExercise("ul-4-1", "10000000-0000-0000-0000-000000000002", "Incline Barbell Bench Press", 0, 4, 8, 10),
+                        ProgramDayExercise("ul-4-2", "20000000-0000-0000-0000-000000000003", "Pull Up", 1, 4, 8, 12),
+                        ProgramDayExercise("ul-4-3", "50000000-0000-0000-0000-000000000003", "Dumbbell Lateral Raise", 2, 4, 12, 15),
+                        ProgramDayExercise("ul-4-4", "70000000-0000-0000-0000-000000000001", "Tricep Rope Pushdown", 3, 3, 12, 15)
+                    )
+                ),
+                ProgramDay(
+                    id = "ul-d5",
+                    dayNumber = 5,
+                    name = "Lower B — Тяга и Задняя цепь",
+                    exercises = listOf(
+                        ProgramDayExercise("ul-5-1", "20000000-0000-0000-0000-000000000001", "Deadlift", 0, 3, 5, 5),
+                        ProgramDayExercise("ul-5-2", "30000000-0000-0000-0000-000000000003", "Leg Press", 1, 4, 10, 12),
+                        ProgramDayExercise("ul-5-3", "40000000-0000-0000-0000-000000000001", "Romanian Deadlift", 2, 3, 8, 12)
+                    )
+                )
+            )
+        ),
+        TrainingProgram(
+            id = "prebuilt-prog-ppl-6d",
+            authorName = "duda Science",
+            name = "Push / Pull / Legs Classic",
+            description = "Классический сплит Жим / Тяга / Ноги для набора мышечной массы и прогрессии рабочих весов.",
+            splitType = "ppl",
+            daysPerWeek = 3,
+            level = "intermediate",
+            durationWeeks = 10,
+            isPublic = true,
+            isPrebuilt = true,
+            likesCount = 214,
+            installsCount = 520,
+            days = listOf(
+                ProgramDay(
+                    id = "ppl-d1",
+                    dayNumber = 1,
+                    name = "Push — Грудь, Плечи, Трицепс",
+                    exercises = listOf(
+                        ProgramDayExercise("ppl-1-1", "10000000-0000-0000-0000-000000000001", "Barbell Bench Press", 0, 4, 6, 8),
+                        ProgramDayExercise("ppl-1-2", "10000000-0000-0000-0000-000000000002", "Incline Barbell Bench Press", 1, 3, 8, 10),
+                        ProgramDayExercise("ppl-1-3", "50000000-0000-0000-0000-000000000001", "Overhead Press", 2, 3, 8, 10),
+                        ProgramDayExercise("ppl-1-4", "50000000-0000-0000-0000-000000000003", "Dumbbell Lateral Raise", 3, 4, 12, 15),
+                        ProgramDayExercise("ppl-1-5", "70000000-0000-0000-0000-000000000001", "Tricep Rope Pushdown", 4, 3, 12, 15)
+                    )
+                ),
+                ProgramDay(
+                    id = "ppl-d2",
+                    dayNumber = 2,
+                    name = "Pull — Спина и Бицепс",
+                    exercises = listOf(
+                        ProgramDayExercise("ppl-2-1", "20000000-0000-0000-0000-000000000001", "Deadlift", 0, 3, 5, 5),
+                        ProgramDayExercise("ppl-2-2", "20000000-0000-0000-0000-000000000003", "Pull Up", 1, 4, 8, 12),
+                        ProgramDayExercise("ppl-2-3", "20000000-0000-0000-0000-000000000002", "Barbell Bent Over Row", 2, 3, 8, 10),
+                        ProgramDayExercise("ppl-2-4", "60000000-0000-0000-0000-000000000001", "Barbell Bicep Curl", 3, 3, 10, 12)
+                    )
+                ),
+                ProgramDay(
+                    id = "ppl-d3",
+                    dayNumber = 3,
+                    name = "Legs — Квадрицепс и Задняя поверхность",
+                    exercises = listOf(
+                        ProgramDayExercise("ppl-3-1", "30000000-0000-0000-0000-000000000001", "Barbell Squat", 0, 4, 6, 8),
+                        ProgramDayExercise("ppl-3-2", "40000000-0000-0000-0000-000000000001", "Romanian Deadlift", 1, 3, 8, 10),
+                        ProgramDayExercise("ppl-3-3", "30000000-0000-0000-0000-000000000003", "Leg Press", 2, 3, 10, 12)
+                    )
+                )
+            )
+        ),
+        TrainingProgram(
+            id = "prebuilt-prog-fb-3d",
+            authorName = "duda Science",
+            name = "Full Body Foundation (3 дня)",
+            description = "Три базовые тренировки на всё тело в неделю: идеальный старт и устойчивая силовая прогрессия.",
+            splitType = "full_body",
+            daysPerWeek = 3,
+            level = "beginner",
+            durationWeeks = 8,
+            isPublic = true,
+            isPrebuilt = true,
+            likesCount = 96,
+            installsCount = 285,
+            days = listOf(
+                ProgramDay(
+                    id = "fb-d1",
+                    dayNumber = 1,
+                    name = "Full Body A",
+                    exercises = listOf(
+                        ProgramDayExercise("fb-1-1", "30000000-0000-0000-0000-000000000001", "Barbell Squat", 0, 3, 5, 8),
+                        ProgramDayExercise("fb-1-2", "10000000-0000-0000-0000-000000000001", "Barbell Bench Press", 1, 3, 6, 8),
+                        ProgramDayExercise("fb-1-3", "20000000-0000-0000-0000-000000000002", "Barbell Bent Over Row", 2, 3, 8, 10)
+                    )
+                ),
+                ProgramDay(
+                    id = "fb-d2",
+                    dayNumber = 2,
+                    name = "Full Body B",
+                    exercises = listOf(
+                        ProgramDayExercise("fb-2-1", "20000000-0000-0000-0000-000000000001", "Deadlift", 0, 3, 5, 5),
+                        ProgramDayExercise("fb-2-2", "50000000-0000-0000-0000-000000000001", "Overhead Press", 1, 3, 6, 8),
+                        ProgramDayExercise("fb-2-3", "20000000-0000-0000-0000-000000000003", "Pull Up", 2, 3, 8, 10)
+                    )
+                ),
+                ProgramDay(
+                    id = "fb-d3",
+                    dayNumber = 3,
+                    name = "Full Body C",
+                    exercises = listOf(
+                        ProgramDayExercise("fb-3-1", "30000000-0000-0000-0000-000000000003", "Leg Press", 0, 3, 10, 12),
+                        ProgramDayExercise("fb-3-2", "10000000-0000-0000-0000-000000000002", "Incline Barbell Bench Press", 1, 3, 8, 10),
+                        ProgramDayExercise("fb-3-3", "40000000-0000-0000-0000-000000000001", "Romanian Deadlift", 2, 3, 8, 10)
+                    )
+                )
             )
         )
     )

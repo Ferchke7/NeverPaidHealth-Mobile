@@ -28,8 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
@@ -37,7 +39,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -72,24 +78,28 @@ import dev.neverpaid.health.core.math.StrengthCalculator
 // Royal Violet Primary #6D28D9 -> #8B5CF6, Deep Hero Gradient #1B0552..#6D28D9.
 // ============================================================================
 
-private val CardRadius = 22.dp
-private val ControlRadius = 16.dp
-private val TileRadius = 14.dp
+private val CardRadius = 20.dp
+private val ControlRadius = 14.dp
+private val TileRadius = 12.dp
 
 @Composable
 private fun brandWordmark(): AnnotatedString = buildAnnotatedString {
-    withStyle(SpanStyle(color = TextPrimary, fontWeight = FontWeight.Black)) { append("duda") }
-    withStyle(SpanStyle(color = VioletInk, fontWeight = FontWeight.Black)) { append(".uz") }
+    withStyle(SpanStyle(color = TextPrimary, fontWeight = FontWeight.ExtraBold)) { append("duda") }
+    withStyle(SpanStyle(color = VioletInk, fontWeight = FontWeight.ExtraBold)) { append(".uz") }
 }
 
 @Composable
 fun GymHeaderBar(
     menuLabel: String,
+    title: String = "",
+    showBack: Boolean = false,
     isDarkTheme: Boolean = false,
     hasActiveWorkout: Boolean = false,
     isWorkoutScreen: Boolean = false,
     hasFocusOpen: Boolean = false,
+    onBackClick: () -> Unit = {},
     onLogoClick: () -> Unit = {},
+    onHistoryClick: (() -> Unit)? = null,
     onToggleTheme: () -> Unit = {},
     onLiveClick: () -> Unit = {},
     onFocusClick: () -> Unit = {},
@@ -98,74 +108,101 @@ fun GymHeaderBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = SurfaceWhite,
-        shadowElevation = 1.dp,
+        color = RoyalCanvas,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onLogoClick)
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(RoyalHeroBrush),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "D",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Black,
-                            color = InkWhite
+                    if (showBack) {
+                        RoundIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = LocalDudaStrings.current.back,
+                            tint = TextPrimary,
+                            onClick = onBackClick
                         )
                     }
-                    Text(
-                        text = brandWordmark(),
-                        fontSize = 22.sp,
-                        letterSpacing = (-0.7).sp
-                    )
+                    if (title.isNotBlank()) {
+                        Text(
+                            text = title,
+                            fontSize = if (showBack) 21.sp else 26.sp,
+                            lineHeight = 31.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.6).sp,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onLogoClick)
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(CtaBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "d",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = CtaFg
+                                )
+                            }
+                            Text(
+                                text = brandWordmark(),
+                                fontSize = 20.sp,
+                                letterSpacing = (-0.6).sp
+                            )
+                        }
+                    }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (hasActiveWorkout && !isWorkoutScreen) {
                         Row(
                             modifier = Modifier
                                 .height(36.dp)
-                                .clip(CircleShape)
-                                .background(VioletButtonBrush)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(EmeraldBg)
+                                .border(1.dp, EmeraldBorder, RoundedCornerShape(10.dp))
                                 .clickable(onClick = onLiveClick)
-                                .padding(horizontal = 14.dp),
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(EmeraldSuccess)
+                                    .background(EmeraldInk)
                             )
                             Text(
-                                text = "LIVE",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.6.sp,
-                                color = InkWhite
+                                text = LocalDudaStrings.current.widgetLiveBadge,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldInk
                             )
                         }
                     }
@@ -174,8 +211,17 @@ fun GymHeaderBar(
                         RoundIconButton(
                             icon = Icons.Default.Timer,
                             contentDescription = LocalDudaStrings.current.todoPomodoroTitle,
-                            tint = VioletPrimary,
+                            tint = VioletInk,
                             onClick = onFocusClick
+                        )
+                    }
+
+                    if (onHistoryClick != null) {
+                        RoundIconButton(
+                            icon = Icons.Default.History,
+                            contentDescription = LocalDudaStrings.current.navHistory,
+                            tint = TextPrimary,
+                            onClick = onHistoryClick
                         )
                     }
 
@@ -209,10 +255,10 @@ private fun RoundIconButton(
 ) {
     Box(
         modifier = modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(SurfaceLilac)
-            .border(1.dp, BorderLilac, CircleShape)
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(SurfaceWhite)
+            .border(1.dp, BorderLilac, RoundedCornerShape(11.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -220,7 +266,7 @@ private fun RoundIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
     }
 }
@@ -238,88 +284,47 @@ fun GymBottomNavBar(
     onSelectRoute: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(12.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = SurfaceWhite,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Column {
-            HorizontalDivider(thickness = 1.dp, color = BorderLilac)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEachIndexed { index, item ->
-                    val isSelected = item.route == selectedRoute
-                    val isCenterDock = items.size == 5 && index == 2
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(TileRadius))
-                            .clickable { onSelectRoute(item.route) }
-                            .padding(vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (isCenterDock) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) VioletButtonBrush else Brush.linearGradient(listOf(VioletPrimary, VioletRoyal)))
-                                    .border(
-                                        width = if (isSelected) 2.dp else 0.dp,
-                                        color = if (isSelected) BorderLilacStrong else Color.Transparent,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (item.icon != null) {
-                                    Icon(
-                                        imageVector = item.icon,
-                                        contentDescription = item.label,
-                                        tint = InkWhite,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .width(50.dp)
-                                    .height(30.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) SurfaceLilac else Color.Transparent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (item.icon != null) {
-                                    Icon(
-                                        imageVector = item.icon,
-                                        contentDescription = item.label,
-                                        tint = if (isSelected) VioletPrimary else TextMuted,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 1.dp, color = BorderLilac)
+        NavigationBar(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = SurfaceWhite,
+            contentColor = TextPrimary,
+            tonalElevation = 0.dp
+        ) {
+            items.forEach { item ->
+                val isSelected = item.route == selectedRoute
+                NavigationBarItem(
+                    selected = isSelected,
+                    onClick = { onSelectRoute(item.route) },
+                    icon = {
+                        if (item.icon != null) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
+                    },
+                    label = {
                         Text(
                             text = item.label,
                             fontSize = 11.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) VioletPrimary else TextMuted,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
-                    }
-                }
+                    },
+                    alwaysShowLabel = true,
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = VioletInk,
+                        selectedTextColor = VioletInk,
+                        indicatorColor = SurfaceLilac,
+                        unselectedIconColor = TextSecondary,
+                        unselectedTextColor = TextSecondary
+                    )
+                )
             }
         }
     }
@@ -341,12 +346,12 @@ fun GymSectionMenuSheet(
         sheetState = sheetState,
         containerColor = SurfaceWhite,
         contentColor = TextPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 4.dp)
-                    .width(40.dp)
+                    .padding(top = 10.dp, bottom = 4.dp)
+                    .width(36.dp)
                     .height(4.dp)
                     .clip(CircleShape)
                     .background(BorderLilacStrong)
@@ -357,63 +362,60 @@ fun GymSectionMenuSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp,
                     color = TextPrimary
                 )
                 if (subtitle.isNotBlank()) {
-                    Text(text = subtitle, fontSize = 14.sp, color = TextSecondary)
+                    Text(text = subtitle, fontSize = 13.sp, color = TextSecondary)
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 destinations.chunked(2).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         rowItems.forEach { dest ->
                             val isSelected = dest.route == currentRoute
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(CardRadius))
-                                    .then(
-                                        if (isSelected) {
-                                            Modifier.background(RoyalHeroBrush)
-                                        } else {
-                                            Modifier
-                                                .background(RoyalWell)
-                                                .border(1.dp, BorderLilac, RoundedCornerShape(CardRadius))
-                                        }
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isSelected) SurfaceLilac else RoyalWell)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) VioletInk else BorderLilac,
+                                        RoundedCornerShape(16.dp)
                                     )
                                     .clickable {
                                         onSelectRoute(dest.route)
                                         onDismiss()
                                     }
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (dest.icon != null) {
                                     Icon(
                                         imageVector = dest.icon,
                                         contentDescription = null,
-                                        tint = if (isSelected) InkWhite else VioletPrimary,
-                                        modifier = Modifier.size(24.dp)
+                                        tint = VioletInk,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                                 Text(
                                     text = dest.label,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) InkWhite else TextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isSelected) VioletInk else TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -430,21 +432,22 @@ fun GymSectionMenuSheet(
 }
 
 /**
- * Reusable Royal Violet Hero Banner (matching Figma E-Wallet screens 01–12).
+ * Clean Minimalist Hero Surface (Obsidian Precision / Clean Paper — DESIGN.html .hero-surface).
  */
 @Composable
 fun RoyalHeroCard(
     modifier: Modifier = Modifier,
-    bottomExtraPadding: Dp = 20.dp,
+    bottomExtraPadding: Dp = 18.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(RoyalHeroBrush)
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = bottomExtraPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .clip(RoundedCornerShape(CardRadius))
+            .background(SurfaceWhite)
+            .border(1.dp, BorderLilac, RoundedCornerShape(CardRadius))
+            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = bottomExtraPadding),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
     )
 }
@@ -699,11 +702,11 @@ fun GymPrimaryButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(ControlRadius),
-        elevation = ButtonDefaults.buttonElevation(2.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = VioletPrimary,
-            contentColor = InkWhite,
-            disabledContainerColor = SurfaceLilac,
+            containerColor = CtaBg,
+            contentColor = CtaFg,
+            disabledContainerColor = RoyalWell,
             disabledContentColor = TextMuted
         ),
         contentPadding = ButtonPadding,
@@ -714,7 +717,7 @@ fun GymPrimaryButton(
     }
 }
 
-/** Secondary action: Clean White / Soft Lilac fill with hairline lilac border. */
+/** Secondary action: Clean Well surface with hairline border. */
 @Composable
 fun GymOutlineButton(
     text: String,
@@ -732,7 +735,7 @@ fun GymOutlineButton(
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         border = BorderStroke(1.dp, borderColor),
         colors = ButtonDefaults.buttonColors(
-            containerColor = RoyalWell,
+            containerColor = SurfaceWhite,
             contentColor = textColor,
             disabledContainerColor = RoyalWell,
             disabledContentColor = TextMuted
@@ -757,7 +760,7 @@ fun GymWhiteButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(ControlRadius),
-        elevation = ButtonDefaults.buttonElevation(2.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         border = BorderStroke(1.dp, BorderLilacStrong),
         colors = ButtonDefaults.buttonColors(
             containerColor = SurfaceWhite,
@@ -773,7 +776,7 @@ fun GymWhiteButton(
     }
 }
 
-/** Filter / tab chip: Royal Violet when selected, crisp White with hairline border otherwise. */
+/** Filter / tab chip: Theme CTA when selected, crisp Surface with hairline border otherwise. */
 @Composable
 fun GymPillTab(
     text: String,
@@ -783,19 +786,19 @@ fun GymPillTab(
 ) {
     Box(
         modifier = modifier
-            .defaultMinSize(minHeight = 40.dp)
-            .clip(CircleShape)
-            .background(if (selected) VioletPrimary else SurfaceWhite)
-            .border(1.dp, if (selected) VioletPrimary else BorderLilac, CircleShape)
+            .defaultMinSize(minHeight = 38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) CtaBg else SurfaceWhite)
+            .border(1.dp, if (selected) CtaBg else BorderLilac, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .padding(horizontal = 13.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) InkWhite else TextSecondary,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) CtaFg else TextSecondary,
             maxLines = 1
         )
     }
@@ -1143,11 +1146,11 @@ fun PrimaryAthleticButton(
             .defaultMinSize(minHeight = ButtonMinHeight),
         enabled = enabled,
         shape = RoundedCornerShape(ControlRadius),
-        elevation = ButtonDefaults.buttonElevation(2.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = VioletPrimary,
-            contentColor = InkWhite,
-            disabledContainerColor = SurfaceLilac,
+            containerColor = CtaBg,
+            contentColor = CtaFg,
+            disabledContainerColor = RoyalWell,
             disabledContentColor = TextMuted
         ),
         contentPadding = ButtonPadding
@@ -1178,7 +1181,7 @@ fun SecondaryAthleticButton(
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         border = BorderStroke(1.dp, BorderLilac),
         colors = ButtonDefaults.buttonColors(
-            containerColor = RoyalWell,
+            containerColor = SurfaceWhite,
             contentColor = TextPrimary,
             disabledContainerColor = RoyalWell,
             disabledContentColor = TextMuted
@@ -1216,7 +1219,7 @@ fun StatCounter(
             Text(
                 text = value,
                 fontWeight = FontWeight.Black,
-                fontSize = 26.sp,
+                fontSize = 24.sp,
                 letterSpacing = (-0.5).sp,
                 color = accentColor,
                 style = TextStyle(fontFeatureSettings = "tnum")
@@ -1226,7 +1229,7 @@ fun StatCounter(
                 Text(
                     text = unit,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     color = accentColor,
                     modifier = Modifier.padding(bottom = 3.dp)
                 )
@@ -1240,54 +1243,107 @@ fun RestTimerFloatingBar(
     secondsRemaining: Int,
     onAddSeconds: (Int) -> Unit,
     onSkip: () -> Unit,
+    totalSeconds: Int = 90,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
     val minutes = secondsRemaining / 60
     val seconds = secondsRemaining % 60
     val timeFormatted = StrengthCalculator.formatTime(minutes, seconds)
+    val safeTotal = totalSeconds.coerceAtLeast(15)
+    val progress = (secondsRemaining.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
 
-    GymCard(
-        modifier = modifier.padding(16.dp),
-        backgroundColor = SurfaceWhite,
-        borderColor = BorderLilacStrong,
-        contentPadding = PaddingValues(18.dp)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = SurfaceWhite,
+        shadowElevation = 8.dp
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
         ) {
-            GymKicker(text = strings.focusRestLabel)
-            Text(
-                text = timeFormatted,
-                fontSize = 40.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-1).sp,
-                color = VioletPrimary,
-                style = TextStyle(fontFeatureSettings = "tnum")
-            )
-        }
-        GymProgressBar(progress = (secondsRemaining.toFloat() / 90f).coerceIn(0f, 1f))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            GymOutlineButton(
-                text = "−15",
-                onClick = { onAddSeconds(-15) },
-                modifier = Modifier.weight(1f)
-            )
-            GymOutlineButton(
-                text = "+30",
-                onClick = { onAddSeconds(30) },
-                modifier = Modifier.weight(1f)
-            )
-            GymPrimaryButton(
-                text = strings.focusSkipLabel,
-                onClick = onSkip,
-                modifier = Modifier.weight(1.4f)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(BorderLilac)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .height(3.dp)
+                        .background(VioletInk)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        tint = VioletInk,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = timeFormatted,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                        color = TextPrimary,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(-15 to "−15${strings.unitSec}", 30 to "+30${strings.unitSec}").forEach { (delta, label) ->
+                        Box(
+                            modifier = Modifier
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(RoyalWell)
+                                .border(1.dp, BorderLilac, RoundedCornerShape(10.dp))
+                                .clickable { onAddSeconds(delta) }
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CtaBg)
+                            .clickable(onClick = onSkip)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = strings.focusSkipLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CtaFg
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -12,13 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,12 +28,12 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,24 +54,19 @@ import dev.neverpaid.health.core.designsystem.AccentLimeSubtle
 import dev.neverpaid.health.core.designsystem.AmberWarm
 import dev.neverpaid.health.core.designsystem.DarkBackground
 import dev.neverpaid.health.core.designsystem.DarkSurface
-import dev.neverpaid.health.core.designsystem.DarkSurfaceElevated
 import dev.neverpaid.health.core.designsystem.DarkSurfaceHigh
 import dev.neverpaid.health.core.designsystem.GymCard
+import dev.neverpaid.health.core.designsystem.GymDivider
 import dev.neverpaid.health.core.designsystem.GymInkOnLight
 import dev.neverpaid.health.core.designsystem.GymInnerWell
 import dev.neverpaid.health.core.designsystem.GymKicker
 import dev.neverpaid.health.core.designsystem.GymLoadingCard
 import dev.neverpaid.health.core.designsystem.GymOutlineButton
-import dev.neverpaid.health.core.designsystem.GymPageHeader
 import dev.neverpaid.health.core.designsystem.GymPillTab
 import dev.neverpaid.health.core.designsystem.GymPrimaryButton
 import dev.neverpaid.health.core.designsystem.GymProgressBar
-import dev.neverpaid.health.core.designsystem.GymSectionTitle
 import dev.neverpaid.health.core.designsystem.GymStatTile
 import dev.neverpaid.health.core.designsystem.GymTextField
-import dev.neverpaid.health.core.designsystem.HeroMuted
-import dev.neverpaid.health.core.designsystem.InkWhite
-import dev.neverpaid.health.core.designsystem.RoyalHeroCard
 import dev.neverpaid.health.core.designsystem.TextMuted
 import dev.neverpaid.health.core.designsystem.TextPrimary
 import dev.neverpaid.health.core.designsystem.TextSecondary
@@ -131,21 +128,37 @@ fun CoachScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
-    val lang = strings.languageCode
+    val lang = strings.languageCode.lowercase()
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
+    val listState = rememberLazyListState()
 
     var isReadinessSurveyOpen by remember { mutableStateOf(false) }
     var isReadinessExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.chatMessages.size, state.isSending) {
+        val totalCount = listState.layoutInfo.totalItemsCount
+        if (totalCount > 0 && state.chatMessages.isNotEmpty()) {
+            runCatching { listState.animateScrollToItem(totalCount - 1) }
+        }
+    }
 
     if (isReadinessSurveyOpen) {
         ReadinessSurveyModal(
             isOpen = true,
             onDismiss = { isReadinessSurveyOpen = false },
             onSubmitAssessment = { assessment ->
-                val promptText = "Результаты утреннего опроса готовности ЦНС: Индекс ${assessment.score}/100 (${assessment.tier.name}), Сон: ${assessment.sleepHours}ч (качество ${assessment.sleepQuality}/5), Крепатура: ${assessment.muscleSoreness}/5, Стресс: ${assessment.stressLevel}/5. Рекомендованный объём: ${assessment.volumeModifierPercentage}%. Скорректируй сегодняшнюю тренировку."
-                onAction(CoachUiAction.OnInputMessageChanged(promptText))
-                onAction(CoachUiAction.OnSendMessage)
+                val promptText = when (lang) {
+                    "uz" -> "MSK tayyorgarlik so'rovi: Indeks ${assessment.score}/100 (${assessment.tier.name}), Uyqu: ${assessment.sleepHours}s (sifat ${assessment.sleepQuality}/5), Og'riq: ${assessment.muscleSoreness}/5, Stress: ${assessment.stressLevel}/5. Tavsiya etilgan hajm: ${assessment.volumeModifierPercentage}%. Bugungi mashg'ulotni moslashtirib ber."
+                    "en" -> "Morning CNS readiness check-in: Score ${assessment.score}/100 (${assessment.tier.name}), Sleep: ${assessment.sleepHours}h (quality ${assessment.sleepQuality}/5), Soreness: ${assessment.muscleSoreness}/5, Stress: ${assessment.stressLevel}/5. Recommended volume: ${assessment.volumeModifierPercentage}%. Adjust today's workout."
+                    else -> "Результаты утреннего опроса готовности ЦНС: Индекс ${assessment.score}/100 (${assessment.tier.name}), Сон: ${assessment.sleepHours}ч (качество ${assessment.sleepQuality}/5), Крепатура: ${assessment.muscleSoreness}/5, Стресс: ${assessment.stressLevel}/5. Рекомендованный объём: ${assessment.volumeModifierPercentage}%. Скорректируй сегодняшнюю тренировку."
+                }
+                onAction(
+                    CoachUiAction.OnSubmitReadinessAssessment(
+                        assessment = assessment,
+                        promptSummary = promptText
+                    )
+                )
                 isReadinessSurveyOpen = false
             }
         )
@@ -194,197 +207,168 @@ fun CoachScreen(
         }
     )
 
-    LazyColumn(
+    val hasRealReadiness = state.insight.cnsScore > 0
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkBackground),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .background(DarkBackground)
+            .imePadding()
     ) {
-        item(key = "header", contentType = "header") {
-            RoyalHeroCard(bottomExtraPadding = 16.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.navCoach,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = (-0.6).sp,
-                        color = InkWhite,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        // Compact Top Controls Bar (no duplicate RoyalHeroCard)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GymPillTab(
+                    text = strings.coachSurveyBtn,
+                    selected = false,
+                    onClick = { isReadinessSurveyOpen = true }
+                )
+                if (hasRealReadiness) {
+                    val readinessColor = if (state.insight.fatigueWarning) AmberWarm else AccentLime
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(DarkSurfaceHigh)
+                            .clickable { isReadinessExpanded = !isReadinessExpanded }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(InkWhite.copy(alpha = 0.18f))
-                                .clickable { isReadinessSurveyOpen = true }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = when (lang) { "uz" -> "Tekshiruv"; "en" -> "Check-in"; else -> "Чек-ап" },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = InkWhite
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(InkWhite)
-                                .clickable { isReadinessExpanded = !isReadinessExpanded }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${state.insight.cnsScore}% ${if (isReadinessExpanded) "▴" else "▾"}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Black,
-                                color = AccentLime,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
+                        Text(
+                            text = "${strings.readinessScore}: ${state.insight.cnsScore}% ${if (isReadinessExpanded) "▴" else "▾"}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            color = readinessColor,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
                     }
                 }
+            }
+
+            if (state.chatMessages.isNotEmpty()) {
+                GymPillTab(
+                    text = strings.coachClearBtn,
+                    selected = false,
+                    onClick = { onAction(CoachUiAction.OnClearChatHistory) }
+                )
             }
         }
 
-        if (state.isLoading && state.chatMessages.isEmpty()) {
-            item(key = "loading_card", contentType = "loading") {
-                GymLoadingCard(
-                    title = strings.stateLoadingTitle,
-                    hint = strings.stateLoadingHint
-                )
-            }
-        } else {
-            // Optional collapsible Telemetry & Overload Summary (hidden by default so Chat comes first)
-            if (isReadinessExpanded) {
-                item(key = "readiness_card", contentType = "readiness") {
-                    val weeklyTons = ((state.insight.weeklyVolumeKg / 1000.0) * 10.0).roundToInt() / 10.0
-                    val topTarget = state.insight.overloadTargets.firstOrNull()
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        GymCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = when (lang) {
-                                        "uz" -> "MNS tayyorgarligi"
-                                        "en" -> "CNS Readiness"
-                                        else -> "Готовность ЦНС"
-                                    },
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = TextPrimary
+        // Scrollable Chat & Coach Stream
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (state.isLoading && state.chatMessages.isEmpty()) {
+                item(key = "loading_card", contentType = "loading") {
+                    GymLoadingCard(
+                        title = strings.stateLoadingTitle,
+                        hint = strings.stateLoadingHint
+                    )
+                }
+            } else {
+                if (isReadinessExpanded && hasRealReadiness) {
+                    item(key = "readiness_card", contentType = "readiness") {
+                        val weeklyTons = ((state.insight.weeklyVolumeKg / 1000.0) * 10.0).roundToInt() / 10.0
+                        val topTarget = state.insight.overloadTargets.firstOrNull()
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            GymCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.dashboardCnsTitle,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = "${state.insight.cnsScore}/100 · ${state.insight.readinessLevel}",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = AccentLime,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+
+                                GymProgressBar(
+                                    progress = (state.insight.cnsScore / 100f).coerceIn(0f, 1f),
+                                    heightDp = 7,
+                                    color = AccentLime
                                 )
+
                                 Text(
-                                    text = "${state.insight.cnsScore}/100 · ${state.insight.readinessLevel}",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = AccentLime,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                    text = state.insight.statusMessage,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    color = TextSecondary
                                 )
-                            }
 
-                            GymProgressBar(
-                                progress = (state.insight.cnsScore / 100f).coerceIn(0f, 1f),
-                                heightDp = 7,
-                                color = AccentLime
-                            )
-
-                            Text(
-                                text = state.insight.statusMessage,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = TextSecondary
-                            )
-
-                            if (topTarget != null) {
-                                GymInnerWell {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = topTarget.exerciseName,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = TextPrimary,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = "${topTarget.lastWeightKg} → ${topTarget.targetWeightKg} ${strings.unitKg}",
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Black,
-                                            color = AccentLime,
-                                            style = TextStyle(fontFeatureSettings = "tnum")
-                                        )
+                                if (topTarget != null) {
+                                    GymInnerWell {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = topTarget.exerciseName,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TextPrimary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "${topTarget.lastWeightKg} → ${topTarget.targetWeightKg} ${strings.unitKg}",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Black,
+                                                color = AccentLime,
+                                                style = TextStyle(fontFeatureSettings = "tnum")
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            GymStatTile(
-                                label = when (lang) { "uz" -> "Haftalik"; "en" -> "7d Vol"; else -> "За неделю" },
-                                value = "$weeklyTons",
-                                unit = "т (${state.insight.weeklyWorkoutsCount})",
-                                valueColor = AccentLime,
-                                modifier = Modifier.weight(1f)
-                            )
-                            GymStatTile(
-                                label = when (lang) { "uz" -> "Dam olish"; "en" -> "Rest"; else -> "Отдых" },
-                                value = "${state.insight.daysSinceLastTrain}",
-                                unit = when (lang) { "uz" -> "kun"; "en" -> "d"; else -> "дн." },
-                                modifier = Modifier.weight(1f)
-                            )
+                            if (state.insight.weeklyWorkoutsCount > 0 || state.insight.weeklyVolumeKg > 0.0) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    GymStatTile(
+                                        label = when (lang) { "uz" -> "Haftalik"; "en" -> "7d Vol"; else -> "За неделю" },
+                                        value = "$weeklyTons",
+                                        unit = "${strings.summaryTonsUnit} (${state.insight.weeklyWorkoutsCount})",
+                                        valueColor = AccentLime,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    GymStatTile(
+                                        label = when (lang) { "uz" -> "Dam olish"; "en" -> "Rest"; else -> "Отдых" },
+                                        value = "${state.insight.daysSinceLastTrain}",
+                                        unit = strings.daysCount,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            // Suggested Workout Card (if present)
-            state.insight.suggestedWorkout?.let { plan ->
-                item(key = "insight_suggested_workout", contentType = "suggested_workout") {
-                    CoachSuggestedWorkoutCard(
-                        plan = plan,
-                        unitLabel = strings.unitKg,
-                        lang = lang,
-                        onStartWorkout = { onAction(CoachUiAction.OnStartSuggestedWorkout(plan)) },
-                        onSaveRoutine = { onAction(CoachUiAction.OnSaveSuggestedRoutine(plan)) }
-                    )
-                }
-            }
-
-            // Clean Minimalist AI Coach Chat
-            item(key = "coach_chat_card", contentType = "chat") {
-                GymCard {
-                    if (state.chatMessages.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            GymPillTab(
-                                text = when (lang) { "uz" -> "Tozalash"; "en" -> "Clear chat"; else -> "Очистить чат" },
-                                selected = false,
-                                onClick = { onAction(CoachUiAction.OnClearChatHistory) }
-                            )
-                        }
-                    }
-
+                item(key = "quick_prompts", contentType = "prompts") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(quickPrompts, key = { it.first }) { (label, prompt) ->
                             GymPillTab(
@@ -394,48 +378,65 @@ fun CoachScreen(
                             )
                         }
                     }
+                }
 
-                    if (state.chatMessages.isEmpty()) {
+                state.insight.suggestedWorkout?.let { plan ->
+                    item(key = "insight_suggested_workout", contentType = "suggested_workout") {
+                        CoachSuggestedWorkoutCard(
+                            plan = plan,
+                            unitLabel = strings.unitKg,
+                            startBtnLabel = strings.coachStartSuggestedBtn,
+                            lang = lang,
+                            onStartWorkout = { onAction(CoachUiAction.OnStartSuggestedWorkout(plan)) },
+                            onSaveRoutine = { onAction(CoachUiAction.OnSaveSuggestedRoutine(plan)) }
+                        )
+                    }
+                }
+
+                if (state.chatMessages.isEmpty()) {
+                    item(key = "empty_chat_hint", contentType = "empty") {
                         GymInnerWell {
                             Text(
-                                text = when (lang) {
-                                    "uz" -> "Mashg'ulot, texnika yoki ovqatlanish haqida so'rang — yoki tahlil uchun rasm yuboring."
-                                    "en" -> "Ask about training, technique, or nutrition — or attach a photo."
-                                    else -> "Спросите про веса, технику или питание — или прикрепите фото."
-                                },
+                                text = strings.coachEmptyHint,
                                 fontSize = 14.sp,
                                 lineHeight = 20.sp,
                                 color = TextSecondary
                             )
                         }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            state.chatMessages.forEach { msg ->
-                                ChatMessageBlock(
-                                    message = msg,
-                                    unitLabel = strings.unitKg,
-                                    lang = lang,
-                                    onCopy = { copyText ->
-                                        clipboard.setText(AnnotatedString(copyText))
-                                        PlatformBridge.showToast(
-                                            when (lang) {
-                                                "uz" -> "Nusxalandi"
-                                                "en" -> "Copied"
-                                                else -> "Ответ скопирован"
-                                            }
-                                        )
-                                    },
-                                    onStartSuggestedWorkout = { onAction(CoachUiAction.OnStartSuggestedWorkout(it)) },
-                                    onSaveSuggestedRoutine = { onAction(CoachUiAction.OnSaveSuggestedRoutine(it)) }
-                                )
-                            }
-                        }
                     }
+                } else {
+                    itemsIndexed(
+                        items = state.chatMessages,
+                        key = { idx, msg -> "${msg.id}_$idx" },
+                        contentType = { _, _ -> "chat_msg" }
+                    ) { _, msg ->
+                        ChatMessageBlock(
+                            message = msg,
+                            unitLabel = strings.unitKg,
+                            startBtnLabel = strings.coachStartSuggestedBtn,
+                            lang = lang,
+                            onCopy = { copyText ->
+                                clipboard.setText(AnnotatedString(copyText))
+                                PlatformBridge.showToast(
+                                    when (lang) {
+                                        "uz" -> "Nusxalandi"
+                                        "en" -> "Copied"
+                                        else -> "Ответ скопирован"
+                                    }
+                                )
+                            },
+                            onStartSuggestedWorkout = { onAction(CoachUiAction.OnStartSuggestedWorkout(it)) },
+                            onSaveSuggestedRoutine = { onAction(CoachUiAction.OnSaveSuggestedRoutine(it)) }
+                        )
+                    }
+                }
 
-                    if (state.isSending) {
+                if (state.isSending) {
+                    item(key = "sending_indicator", contentType = "sending") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(vertical = 4.dp)
                         ) {
                             CircularProgressIndicator(
                                 color = AccentLime,
@@ -454,109 +455,115 @@ fun CoachScreen(
                             )
                         }
                     }
+                }
+            }
+        }
 
-                    if (state.attachedImageBase64 != null) {
-                        val attachedBitmap = rememberBase64ImageBitmap(state.attachedImageBase64)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(AccentLimeSubtle)
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (attachedBitmap != null) {
-                                    Image(
-                                        bitmap = attachedBitmap,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                    )
-                                }
-                                Text(
-                                    text = when (lang) {
-                                        "uz" -> "Rasm biriktirildi"
-                                        "en" -> "Photo attached"
-                                        else -> "Фото прикреплено"
-                                    },
-                                    fontSize = 13.sp,
-                                    color = AccentLime,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            IconButton(
-                                onClick = { onAction(CoachUiAction.OnClearAttachedPhoto) },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = null,
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    val canSend = (state.inputMessage.isNotBlank() || state.attachedImageBase64 != null) && !state.isSending
+        // Sticky Bottom Chat Input Bar
+        GymDivider()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(DarkSurface)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (state.attachedImageBase64 != null) {
+                val attachedBitmap = rememberBase64ImageBitmap(state.attachedImageBase64)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AccentLimeSubtle)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(DarkSurfaceHigh)
-                                .clickable(onClick = pickPhoto),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AddPhotoAlternate,
-                                contentDescription = "Прикрепить фото",
-                                tint = AccentLime,
-                                modifier = Modifier.size(22.dp)
+                        if (attachedBitmap != null) {
+                            Image(
+                                bitmap = attachedBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                             )
                         }
-
-                        GymTextField(
-                            value = state.inputMessage,
-                            onValueChange = { onAction(CoachUiAction.OnInputMessageChanged(it)) },
-                            placeholder = when (lang) {
-                                "uz" -> "Mashg'ulot haqida so'rang..."
-                                "en" -> "Ask your coach..."
-                                else -> "Сообщение тренеру..."
+                        Text(
+                            text = when (lang) {
+                                "uz" -> "Rasm biriktirildi"
+                                "en" -> "Photo attached"
+                                else -> "Фото прикреплено"
                             },
-                            singleLine = false,
-                            minLines = 1,
-                            modifier = Modifier.weight(1f)
+                            fontSize = 13.sp,
+                            color = AccentLime,
+                            fontWeight = FontWeight.Bold
                         )
-
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (canSend) AccentLime else DarkSurfaceHigh)
-                                .clickable(enabled = canSend) { onAction(CoachUiAction.OnSendMessage) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Отправить",
-                                tint = if (canSend) GymInkOnLight else TextMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
+                    IconButton(
+                        onClick = { onAction(CoachUiAction.OnClearAttachedPhoto) },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.cancel,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            val canSend = (state.inputMessage.isNotBlank() || state.attachedImageBase64 != null) && !state.isSending
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(DarkSurfaceHigh)
+                        .clickable(onClick = pickPhoto),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AddPhotoAlternate,
+                        contentDescription = null,
+                        tint = AccentLime,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                GymTextField(
+                    value = state.inputMessage,
+                    onValueChange = { onAction(CoachUiAction.OnInputMessageChanged(it)) },
+                    placeholder = strings.coachInputPlaceholder,
+                    singleLine = false,
+                    minLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (canSend) AccentLime else DarkSurfaceHigh)
+                        .clickable(enabled = canSend) { onAction(CoachUiAction.OnSendMessage) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = strings.programsSend,
+                        tint = if (canSend) GymInkOnLight else TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
@@ -567,6 +574,7 @@ fun CoachScreen(
 private fun ChatMessageBlock(
     message: ChatMessage,
     unitLabel: String,
+    startBtnLabel: String,
     lang: String,
     onCopy: (String) -> Unit,
     onStartSuggestedWorkout: (SuggestedWorkoutPlan) -> Unit,
@@ -608,29 +616,27 @@ private fun ChatMessageBlock(
                         .background(DarkSurfaceHigh)
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(
-                                text = cleanedText,
-                                fontSize = 14.sp,
-                                lineHeight = 21.sp,
-                                color = TextPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy",
-                                tint = TextMuted,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable { onCopy(cleanedText) }
-                            )
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = cleanedText,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy",
+                            tint = TextMuted,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onCopy(cleanedText) }
+                        )
                     }
                 }
             }
@@ -640,6 +646,7 @@ private fun ChatMessageBlock(
                 CoachSuggestedWorkoutCard(
                     plan = attachedPlan,
                     unitLabel = unitLabel,
+                    startBtnLabel = startBtnLabel,
                     lang = lang,
                     onStartWorkout = { onStartSuggestedWorkout(attachedPlan) },
                     onSaveRoutine = { onSaveSuggestedRoutine(attachedPlan) }
@@ -654,6 +661,7 @@ private fun ChatMessageBlock(
 private fun CoachSuggestedWorkoutCard(
     plan: SuggestedWorkoutPlan,
     unitLabel: String,
+    startBtnLabel: String,
     lang: String,
     onStartWorkout: () -> Unit,
     onSaveRoutine: () -> Unit
@@ -707,9 +715,10 @@ private fun CoachSuggestedWorkoutCard(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val repSpan = if (ex.repsMax > ex.repsMin) "${ex.repsMin}–${ex.repsMax}" else "${ex.repsMin}"
                         val weightText = if (ex.targetWeightKg > 0.0) " · ${ex.targetWeightKg} $unitLabel" else ""
                         Text(
-                            text = "${ex.sets}×${ex.repsMin}$weightText",
+                            text = "${ex.sets}×$repSpan$weightText",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = AccentLime
@@ -724,13 +733,13 @@ private fun CoachSuggestedWorkoutCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             GymPrimaryButton(
-                text = when (lang) { "uz" -> "Boshlash"; "en" -> "Start"; else -> "Начать сейчас" },
+                text = startBtnLabel,
                 onClick = onStartWorkout,
-                modifier = Modifier.weight(1.2f),
+                modifier = Modifier.weight(1.3f),
                 fillWidth = true
             )
             GymOutlineButton(
-                text = when (lang) { "uz" -> "Saqlash"; "en" -> "Save"; else -> "В шаблоны" },
+                text = when (lang) { "uz" -> "Shablonlarga"; "en" -> "Save Routine"; else -> "В шаблоны" },
                 onClick = onSaveRoutine,
                 modifier = Modifier.weight(1f),
                 fillWidth = true

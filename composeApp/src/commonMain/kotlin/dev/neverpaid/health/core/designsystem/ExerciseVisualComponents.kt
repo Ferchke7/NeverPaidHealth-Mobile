@@ -69,32 +69,55 @@ fun ExerciseThumbnail(
     exerciseId: String? = null,
     fallbackMuscle: String? = null,
     size: ExerciseThumbnailSize = ExerciseThumbnailSize.MD,
+    animate: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val visualMeta = remember(exerciseName, sourceId, exerciseId) {
+    val visualMeta = remember(exerciseName, sourceId, exerciseId, fallbackMuscle) {
         ExerciseVisualResolver.resolve(
             nameOrId = exerciseName,
             sourceId = sourceId,
-            exerciseId = exerciseId
+            exerciseId = exerciseId,
+            fallbackMuscle = fallbackMuscle,
+            includeArchetypeFallback = true
         )
     }
-    val imageState = rememberRemoteImageBitmap(visualMeta.primaryThumbnailUrl)
+    val image0State = rememberRemoteImageBitmap(visualMeta.primaryThumbnailUrl)
+    val image1State = rememberRemoteImageBitmap(
+        if (animate) visualMeta.frameUrls.getOrNull(1) else null
+    )
+    var frameIndex by remember(exerciseName, sourceId, exerciseId) { mutableIntStateOf(0) }
+
+    LaunchedEffect(animate, image0State.bitmap != null, image1State.bitmap != null) {
+        if (!animate || image0State.bitmap == null || image1State.bitmap == null) {
+            frameIndex = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(1100L)
+            frameIndex = if (frameIndex == 0) 1 else 0
+        }
+    }
+
     val shape = RoundedCornerShape(size.cornerRadius)
     val tint = muscleTintColor(fallbackMuscle)
+    val activeBmp = if (animate && frameIndex == 1 && image1State.bitmap != null) {
+        image1State.bitmap
+    } else {
+        image0State.bitmap
+    }
 
     Box(
         modifier = modifier
             .size(size.dpSize)
             .clip(shape)
-            .background(RoyalWell)
+            .background(if (activeBmp != null) Color(0xFFF4F5F8) else RoyalWell)
             .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base },
         contentAlignment = Alignment.Center
     ) {
-        val bmp = imageState.bitmap
-        if (bmp != null) {
+        if (activeBmp != null) {
             Image(
-                bitmap = bmp,
+                bitmap = activeBmp,
                 contentDescription = exerciseName,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -123,11 +146,13 @@ fun AnimatedExerciseFramesCard(
     lang: String = "ru",
     modifier: Modifier = Modifier
 ) {
-    val visualMeta = remember(exerciseName, sourceId, exerciseId) {
+    val visualMeta = remember(exerciseName, sourceId, exerciseId, primaryMuscle) {
         ExerciseVisualResolver.resolve(
             nameOrId = exerciseName,
             sourceId = sourceId,
-            exerciseId = exerciseId
+            exerciseId = exerciseId,
+            fallbackMuscle = primaryMuscle,
+            includeArchetypeFallback = true
         )
     }
 
@@ -236,7 +261,15 @@ fun AnimatedExerciseFramesCard(
                 .fillMaxWidth()
                 .aspectRatio(4f / 3f)
                 .clip(RoundedCornerShape(16.dp))
-                .background(GymWell)
+                .background(Color(0xFFF4F5F8))
+                .let { base ->
+                    if (hasTwoLoadedFrames) {
+                        base.clickable {
+                            isAutoPlaying = false
+                            activeFrame = if (activeFrame == 0) 1 else 0
+                        }
+                    } else base
+                }
         } else {
             Modifier
                 .fillMaxWidth()

@@ -23,6 +23,7 @@ import dev.neverpaid.health.domain.model.PreviousSetData
 import dev.neverpaid.health.domain.model.ProgramComment
 import dev.neverpaid.health.domain.model.ProgramDay
 import dev.neverpaid.health.domain.model.ProgressSummary
+import dev.neverpaid.health.domain.model.ReadinessAssessment
 import dev.neverpaid.health.domain.model.Routine
 import dev.neverpaid.health.domain.model.RoutineExercise
 import dev.neverpaid.health.domain.model.SaveBodyLogRequestDto
@@ -54,9 +55,9 @@ data class UserPreferencesData(
     val carbsTargetG: Int = 250,
     val fatsTargetG: Int = 75,
     val waterGoalMl: Int = 2500,
-    val targetWeightKg: Double = 75.0,
-    val heightCm: Double = 178.0,
-    val age: Int = 26,
+    val targetWeightKg: Double = 0.0,
+    val heightCm: Double = 0.0,
+    val age: Int = 0,
     val gender: String = "male",
     val activityLevel: String = "moderate",
     val goalType: String = "maintain",
@@ -93,14 +94,18 @@ interface NeverPaidRepository {
         name: String,
         primaryMuscleGroup: String,
         equipment: String,
-        measurementType: String = "weight_reps"
+        measurementType: String = "weight_reps",
+        category: String = "compound",
+        instructions: String = ""
     ): Exercise
     suspend fun updateCustomExercise(
         exerciseId: String,
         name: String,
         primaryMuscleGroup: String,
         equipment: String,
-        measurementType: String = "weight_reps"
+        measurementType: String = "weight_reps",
+        category: String = "compound",
+        instructions: String = ""
     ): Exercise
     suspend fun deleteCustomExercise(exerciseId: String)
 
@@ -171,7 +176,7 @@ interface NeverPaidRepository {
     suspend fun getAthleteProfile(athleteId: String): AthleteProfile
     suspend fun getPlatformStats(): PlatformStats
     suspend fun getFeedbackList(): List<FeedbackReport>
-    suspend fun submitFeedback(category: String, title: String, description: String): FeedbackReport
+    suspend fun submitFeedback(category: String, title: String, description: String, rating: Int = 5): FeedbackReport
     suspend fun upvoteFeedback(feedbackId: String)
 
     // --- 7. TASKS, CALENDAR & FOCUS TIMER ---
@@ -214,6 +219,7 @@ interface NeverPaidRepository {
     fun getNutritionTodaySummary(): Flow<DailyNutritionSummaryDto?>
     suspend fun refreshNutritionToday(): DailyNutritionSummaryDto
     suspend fun addMealLog(meal: MealLog)
+    suspend fun updateMealLog(meal: MealLog) = addMealLog(meal)
     suspend fun deleteMealLog(mealId: String)
     suspend fun analyzeFood(description: String): MealLog
     suspend fun estimateFoodTextFull(description: String): MealAnalysisResult
@@ -229,6 +235,7 @@ interface NeverPaidRepository {
     suspend fun sendCoachChatMessage(text: String): ChatMessage
     suspend fun sendCoachChatWithImage(text: String, imageBase64: String?, mimeType: String?): ChatMessage
     suspend fun clearCoachHistory()
+    suspend fun submitReadinessAssessment(assessment: ReadinessAssessment) {}
 
     // --- 10. BODY & BMI ---
     fun getBodyMeasurements(): Flow<List<BodyMeasurement>>
@@ -281,7 +288,8 @@ interface NeverPaidRepository {
         )
     }
     suspend fun advanceActiveProgramDay(): ActiveProgramBundle? = refreshActiveProgram()
-    suspend fun deactivateProgram() {}
+    suspend fun deactivateActiveProgram() {}
+    suspend fun deactivateProgram() = deactivateActiveProgram()
     suspend fun toggleUpvoteProgramComment(programId: String, commentId: String) =
         upvoteProgramComment(programId, commentId)
     suspend fun updateProgram(programId: String, request: SaveProgramRequestDto): TrainingProgram =

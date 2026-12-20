@@ -3,11 +3,11 @@ package dev.neverpaid.health.features.auth
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Key
@@ -48,32 +50,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.neverpaid.health.core.designsystem.AccentLime
-import dev.neverpaid.health.core.designsystem.AccentLimeSubtle
-import dev.neverpaid.health.core.designsystem.CrimsonRed
+import dev.neverpaid.health.core.designsystem.BorderLilac
+import dev.neverpaid.health.core.designsystem.CrimsonInk
 import dev.neverpaid.health.core.designsystem.CrimsonSubtle
+import dev.neverpaid.health.core.designsystem.CtaBg
+import dev.neverpaid.health.core.designsystem.CtaFg
 import dev.neverpaid.health.core.designsystem.DarkBackground
 import dev.neverpaid.health.core.designsystem.DarkSurface
-import dev.neverpaid.health.core.designsystem.DarkSurfaceHigh
 import dev.neverpaid.health.core.designsystem.DudaBrandLogo
 import dev.neverpaid.health.core.designsystem.GoogleBrandBlue
 import dev.neverpaid.health.core.designsystem.GoogleBrandGreen
 import dev.neverpaid.health.core.designsystem.GoogleBrandRed
 import dev.neverpaid.health.core.designsystem.GoogleBrandYellow
 import dev.neverpaid.health.core.designsystem.GymCard
-import dev.neverpaid.health.core.designsystem.GymInkOnLight
 import dev.neverpaid.health.core.designsystem.GymOutlineButton
-import dev.neverpaid.health.core.designsystem.GymPillTab
 import dev.neverpaid.health.core.designsystem.GymPrimaryButton
 import dev.neverpaid.health.core.designsystem.GymTextField
-import dev.neverpaid.health.core.designsystem.HeroMuted
 import dev.neverpaid.health.core.designsystem.InkWhite
-import dev.neverpaid.health.core.designsystem.RoyalHeroCard
-import dev.neverpaid.health.core.designsystem.SurfaceLilac
+import dev.neverpaid.health.core.designsystem.RoyalWell
+import dev.neverpaid.health.core.designsystem.SurfaceWhite
 import dev.neverpaid.health.core.designsystem.TextMuted
 import dev.neverpaid.health.core.designsystem.TextPrimary
 import dev.neverpaid.health.core.designsystem.TextSecondary
+import dev.neverpaid.health.core.designsystem.VioletInk
+import dev.neverpaid.health.core.i18n.getDudaStrings
 import dev.neverpaid.health.core.mvi.CollectEffect
+import dev.neverpaid.health.core.platform.PlatformBridge
 import dev.neverpaid.health.core.platform.rememberNativeGoogleAuthLauncher
 
 @Composable
@@ -141,6 +143,7 @@ fun AuthRoute(
     onNavigateToHome: () -> Unit,
     isDarkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
+    onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -148,7 +151,7 @@ fun AuthRoute(
     CollectEffect(viewModel.effect) { effect ->
         when (effect) {
             AuthUiEffect.NavigateToHome -> onNavigateToHome()
-            is AuthUiEffect.ShowToast -> {}
+            is AuthUiEffect.ShowToast -> PlatformBridge.showToast(effect.message)
         }
     }
 
@@ -169,6 +172,7 @@ fun AuthRoute(
             state = state,
             isDarkTheme = isDarkTheme,
             onToggleTheme = onToggleTheme,
+            onNavigateBack = onNavigateBack,
             onAction = viewModel::onAction,
             onTriggerGoogleSignIn = { googleAuthLauncher.signIn() },
             modifier = Modifier.padding(innerPadding)
@@ -176,140 +180,187 @@ fun AuthRoute(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     state: AuthUiState,
     onAction: (AuthUiAction) -> Unit,
     isDarkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
+    onNavigateBack: (() -> Unit)? = null,
     onTriggerGoogleSignIn: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
     val clipboardManager = LocalClipboardManager.current
     val lang = state.selectedLanguage.lowercase()
+    val strings = remember(lang) { getDudaStrings(lang) }
     var showTokenSection by remember { mutableStateOf(state.tokenInput.isNotBlank()) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground)
+            .statusBarsPadding()
             .verticalScroll(scrollState)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // Top bar: Brand + theme toggle + language pills
+        // Compact 320dp-safe top bar: Back (optional) + Brand + compact language pills + theme toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DudaBrandLogo()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (onNavigateBack != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceWhite)
+                            .border(1.dp, BorderLilac, RoundedCornerShape(10.dp))
+                            .clickable(onClick = onNavigateBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.back,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+                DudaBrandLogo(compact = true)
+            }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceWhite)
+                        .border(1.dp, BorderLilac, RoundedCornerShape(10.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf("ru" to "RU", "uz" to "UZ", "en" to "EN").forEach { (code, label) ->
+                        val selected = lang == code
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) CtaBg else SurfaceWhite)
+                                .clickable { onAction(AuthUiAction.OnSelectLanguage(code)) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) CtaFg else TextSecondary
+                            )
+                        }
+                    }
+                }
+
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(SurfaceLilac)
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceWhite)
+                        .border(1.dp, BorderLilac, RoundedCornerShape(10.dp))
                         .clickable(onClick = onToggleTheme),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                        contentDescription = null,
+                        contentDescription = strings.profileThemeLabel,
                         tint = TextPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                listOf("ru" to "RU", "uz" to "UZ", "en" to "EN").forEach { (code, label) ->
-                    GymPillTab(
-                        text = label,
-                        selected = lang == code,
-                        onClick = { onAction(AuthUiAction.OnSelectLanguage(code)) }
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        // Royal Violet Hero Card
-        RoyalHeroCard(bottomExtraPadding = 24.dp) {
+        // Clean Obsidian / Paper Typography Hero (no dark block in Light Mode!)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = when (lang) {
-                    "uz" -> "Senga moslashadigan mashg'ulotlar."
-                    "en" -> "Workouts that adapt to you."
-                    else -> "Тренировки, которые подстраиваются под тебя."
-                },
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Black,
-                lineHeight = 33.sp,
-                letterSpacing = (-0.8).sp,
-                color = InkWhite
+                text = strings.appName,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = VioletInk
+            )
+            Text(
+                text = strings.authHeroHeadline,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 35.sp,
+                letterSpacing = (-0.9).sp,
+                color = TextPrimary
+            )
+            Text(
+                text = strings.authHeroSubtext,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                color = TextSecondary
             )
         }
 
         // Primary CTAs: Google Sign-In + Guest Mode
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Surface(
                 onClick = onTriggerGoogleSignIn,
                 enabled = !state.isLoading,
-                shape = RoundedCornerShape(16.dp),
-                color = AccentLime,
-                contentColor = GymInkOnLight,
+                shape = RoundedCornerShape(14.dp),
+                color = CtaBg,
+                contentColor = CtaFg,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(52.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(
-                            color = GymInkOnLight,
+                            color = CtaFg,
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.5.dp
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(InkWhite),
                             contentAlignment = Alignment.Center
                         ) {
-                            GoogleLogoIcon(modifier = Modifier.size(18.dp))
+                            GoogleLogoIcon(modifier = Modifier.size(16.dp))
                         }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = when (lang) {
-                            "uz" -> "Google orqali kirish"
-                            "en" -> "Continue with Google"
-                            else -> "Продолжить с Google"
-                        },
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = GymInkOnLight
+                        text = strings.authContinueGoogle,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CtaFg
                     )
                 }
             }
 
             GymOutlineButton(
-                text = when (lang) {
-                    "uz" -> "Mehmon sifatida boshlash"
-                    "en" -> "Continue as guest"
-                    else -> "Продолжить без аккаунта"
-                },
+                text = strings.authContinueGuest,
                 enabled = !state.isLoading,
                 fillWidth = true,
                 onClick = { onAction(AuthUiAction.OnContinueAsGuest) }
@@ -320,13 +371,13 @@ fun AuthScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(CrimsonSubtle)
-                    .padding(16.dp)
+                    .padding(14.dp)
             ) {
                 Text(
                     text = state.errorMessage,
-                    color = CrimsonRed,
+                    color = CrimsonInk,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     lineHeight = 18.sp
@@ -341,7 +392,7 @@ fun AuthScreen(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable { showTokenSection = !showTokenSection }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -354,11 +405,7 @@ fun AuthScreen(
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = when (lang) {
-                        "uz" -> "Boshqa kirish usullari (brauzer / token)"
-                        "en" -> "Other sign-in options (browser / token)"
-                        else -> "Другие способы входа (браузер / токен)"
-                    },
+                    text = strings.authOtherOptions,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextSecondary
@@ -373,11 +420,7 @@ fun AuthScreen(
                     GymTextField(
                         value = state.tokenInput,
                         onValueChange = { onAction(AuthUiAction.OnTokenInputChanged(it)) },
-                        placeholder = when (lang) {
-                            "uz" -> "Kirish tokenini kiriting"
-                            "en" -> "Paste access token"
-                            else -> "Вставьте токен доступа"
-                        },
+                        placeholder = strings.authPasteTokenHint,
                         singleLine = true,
                         trailingIcon = {
                             IconButton(
@@ -390,8 +433,8 @@ fun AuthScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentPaste,
-                                    contentDescription = "Paste token",
-                                    tint = AccentLime,
+                                    contentDescription = strings.authPasteTokenHint,
+                                    tint = VioletInk,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -403,21 +446,13 @@ fun AuthScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GymPrimaryButton(
-                            text = when (lang) {
-                                "uz" -> "Token bilan kirish"
-                                "en" -> "Sign in"
-                                else -> "Войти по токену"
-                            },
+                            text = strings.authSignInToken,
                             enabled = !state.isLoading,
                             modifier = Modifier.weight(1f),
                             onClick = { onAction(AuthUiAction.OnSubmitTokenClick) }
                         )
                         GymOutlineButton(
-                            text = when (lang) {
-                                "uz" -> "Brauzer"
-                                "en" -> "Browser"
-                                else -> "Через браузер"
-                            },
+                            text = strings.authSignInBrowser,
                             enabled = !state.isLoading,
                             modifier = Modifier.weight(1f),
                             onClick = { onAction(AuthUiAction.OnOpenBrowserLogin) }

@@ -1,7 +1,9 @@
 package dev.neverpaid.health.features.dashboard
 
 import androidx.lifecycle.viewModelScope
+import dev.neverpaid.health.core.i18n.getDudaStrings
 import dev.neverpaid.health.core.mvi.BaseViewModel
+import dev.neverpaid.health.core.storage.DudaLocalStorage
 import dev.neverpaid.health.domain.model.Exercise
 import dev.neverpaid.health.domain.model.Routine
 import dev.neverpaid.health.domain.model.RoutineExercise
@@ -33,13 +35,20 @@ class DashboardViewModel(
         }
     }
 
+    private fun strings() = getDudaStrings(DudaLocalStorage.getUserPreferences().languageCode)
+
     override fun onAction(action: DashboardUiAction) {
         when (action) {
             DashboardUiAction.OnResumeWorkoutClick -> {
                 sendEffect(DashboardUiEffect.NavigateToActiveWorkout)
             }
             DashboardUiAction.OnStartEmptyWorkoutClick -> {
-                repository.startWorkout("Свободная тренировка")
+                val emptyTitle = when (strings().languageCode) {
+                    "uz" -> "Erkin mashg'ulot"
+                    "en" -> "Empty Workout"
+                    else -> "Свободная тренировка"
+                }
+                repository.startWorkout(emptyTitle)
                 sendEffect(DashboardUiEffect.NavigateToActiveWorkout)
             }
             is DashboardUiAction.OnSelectRoutineClick -> {
@@ -62,7 +71,7 @@ class DashboardViewModel(
                 launchGuarded(
                     onError = { err ->
                         sendError(err)
-                        sendEffect(DashboardUiEffect.ShowSnackbar(err.message ?: "Ошибка переключения дня"))
+                        sendEffect(DashboardUiEffect.ShowSnackbar(err.message ?: strings().error))
                     }
                 ) {
                     val updated = repository.advanceActiveProgramDay()
@@ -73,7 +82,29 @@ class DashboardViewModel(
                             selectedProgramDayNumber = nextDay
                         )
                     }
-                    sendEffect(DashboardUiEffect.ShowSnackbar("День отдыха пропущен! Переход к дню $nextDay"))
+                    val msg = when (strings().languageCode) {
+                        "uz" -> "Dam olish kuni o'tkazildi → $nextDay-kun"
+                        "en" -> "Rest day skipped → Day $nextDay"
+                        else -> "День отдыха пропущен → День $nextDay"
+                    }
+                    sendEffect(DashboardUiEffect.ShowSnackbar(msg))
+                }
+            }
+            DashboardUiAction.OnDeactivateProgramClick -> {
+                launchGuarded(
+                    onError = { err ->
+                        sendError(err)
+                        sendEffect(DashboardUiEffect.ShowSnackbar(err.message ?: strings().error))
+                    }
+                ) {
+                    repository.deactivateActiveProgram()
+                    updateState { copy(activeProgramBundle = null, selectedProgramDayNumber = 1) }
+                    val msg = when (strings().languageCode) {
+                        "uz" -> "Faol dastur o'chirildi"
+                        "en" -> "Active program deactivated"
+                        else -> "Активная программа отключена"
+                    }
+                    sendEffect(DashboardUiEffect.ShowSnackbar(msg))
                 }
             }
             is DashboardUiAction.OnOpenRoutineEditor -> {

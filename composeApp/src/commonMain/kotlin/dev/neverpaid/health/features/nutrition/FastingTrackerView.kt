@@ -125,9 +125,14 @@ fun FastingTrackerView(
         }
 
         if (!isFasting) {
+            val protocolLabel = when (strings.languageCode.lowercase()) {
+                "uz" -> "Protokol"
+                "en" -> "Protocol"
+                else -> "Протокол"
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Протокол",
+                    text = protocolLabel,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextSecondary
@@ -156,6 +161,16 @@ fun FastingTrackerView(
                 fillWidth = true
             )
         } else {
+            val hourSuffix = when (strings.languageCode.lowercase()) {
+                "uz" -> "soat"
+                "en" -> "h"
+                else -> "ч"
+            }
+            val protocolPrefix = when (strings.languageCode.lowercase()) {
+                "uz" -> "Protokol"
+                "en" -> "Protocol"
+                else -> "Протокол"
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -186,7 +201,7 @@ fun FastingTrackerView(
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
                         Text(
-                            text = "${elapsedHours.toInt()} ч",
+                            text = "${elapsedHours.toInt()} $hourSuffix",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = AccentLime,
@@ -202,7 +217,7 @@ fun FastingTrackerView(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Протокол ${activeSession?.protocol?.title}",
+                        text = "$protocolPrefix ${activeSession?.protocol?.title}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextMuted
@@ -222,7 +237,7 @@ fun FastingTrackerView(
                     )
 
                     Text(
-                        text = "${strings.hoursRemaining}: ${(activeSession?.remainingHours(currentNow) ?: 0.0).toInt()} ч",
+                        text = "${strings.hoursRemaining}: ${(activeSession?.remainingHours(currentNow) ?: 0.0).toInt()} $hourSuffix",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextSecondary,

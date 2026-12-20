@@ -3,6 +3,7 @@ package dev.neverpaid.health.features.workout
 import androidx.lifecycle.viewModelScope
 import dev.neverpaid.health.core.audio.AthleteSoundManager
 import dev.neverpaid.health.core.i18n.getDudaStrings
+import dev.neverpaid.health.core.math.SimpleWorkoutMath
 import dev.neverpaid.health.core.mvi.BaseViewModel
 import dev.neverpaid.health.core.platform.LiveWorkoutWidgetState
 import dev.neverpaid.health.core.platform.PlatformBridge
@@ -52,6 +53,8 @@ class WorkoutViewModel(
             is WorkoutUiAction.OnUpdateWorkoutNotes -> updateWorkoutNotes(action.notes)
             is WorkoutUiAction.OnUpdateWeight -> updateWeight(action.exerciseId, action.setId, action.weight)
             is WorkoutUiAction.OnUpdateReps -> updateReps(action.exerciseId, action.setId, action.reps)
+            is WorkoutUiAction.OnUpdateDurationSeconds -> updateDurationSeconds(action.exerciseId, action.setId, action.seconds)
+            is WorkoutUiAction.OnApplyWarmupSets -> applyWarmupSets(action.exerciseId, action.warmupSets)
             is WorkoutUiAction.OnApplyPreviousSet -> applyPreviousSet(action.exerciseId, action.setId)
             is WorkoutUiAction.OnApplySetValues -> {
                 updateWeight(action.exerciseId, action.setId, action.weightKg)
@@ -153,12 +156,21 @@ class WorkoutViewModel(
         repository.updateActiveWorkout(updated)
     }
 
+    private fun matchesExerciseTarget(exercises: List<WorkoutExercise>, ex: WorkoutExercise, targetId: String): Boolean {
+        val hasInstanceMatch = exercises.any { it.instanceId == targetId || it.id == targetId }
+        return if (hasInstanceMatch) {
+            ex.instanceId == targetId || ex.id == targetId
+        } else {
+            ex.exerciseId == targetId
+        }
+    }
+
     private fun updateWeight(exerciseId: String, setId: String, weight: Double) {
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) {
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
                 ex.copy(sets = ex.sets.map { s ->
-                    if (s.id == setId) s.copy(weightKg = weight) else s
+                    if (s.id == setId) s.copy(weightKg = weight.coerceAtLeast(0.0)) else s
                 })
             } else ex
         }
@@ -170,9 +182,16 @@ class WorkoutViewModel(
     private fun updateReps(exerciseId: String, setId: String, reps: Int) {
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) {
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
+                val isDur = SimpleWorkoutMath.isDurationOnlyExercise(ex.exerciseName, ex.measurementType)
                 ex.copy(sets = ex.sets.map { s ->
-                    if (s.id == setId) s.copy(reps = reps.coerceAtLeast(0)) else s
+                    if (s.id == setId) {
+                        val safe = reps.coerceAtLeast(0)
+                        s.copy(
+                            reps = safe,
+                            durationSeconds = if (isDur) safe else s.durationSeconds
+                        )
+                    } else s
                 })
             } else ex
         }
@@ -181,10 +200,53 @@ class WorkoutViewModel(
         repository.updateActiveWorkout(updated)
     }
 
+    private fun updateDurationSeconds(exerciseId: String, setId: String, seconds: Int) {
+        val currentWorkout = currentState.workout ?: return
+        val safe = seconds.coerceAtLeast(0)
+        val updatedExercises = currentWorkout.exercises.map { ex ->
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
+                ex.copy(sets = ex.sets.map { s ->
+                    if (s.id == setId) s.copy(durationSeconds = safe, reps = safe) else s
+                })
+            } else ex
+        }
+        val updated = currentWorkout.copy(exercises = updatedExercises)
+        updateState { copy(workout = updated) }
+        repository.updateActiveWorkout(updated)
+    }
+
+    private fun applyWarmupSets(exerciseId: String, warmupSets: List<Pair<Double, Int>>) {
+        if (warmupSets.isEmpty()) return
+        val currentWorkout = currentState.workout ?: return
+        val updatedExercises = currentWorkout.exercises.map { ex ->
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
+                val keptSets = ex.sets.filterNot { it.setType == "warmup" && !it.isCompleted }
+                val newWarmups = warmupSets.mapIndexed { idx, (wKg, reps) ->
+                    WorkoutSet(
+                        id = PlatformBridge.generateUuid(),
+                        setNumber = idx + 1,
+                        setType = "warmup",
+                        weightKg = wKg.coerceAtLeast(0.0),
+                        reps = reps.coerceAtLeast(1),
+                        isCompleted = false
+                    )
+                }
+                val combined = (newWarmups + keptSets).mapIndexed { index, s ->
+                    s.copy(setNumber = index + 1)
+                }
+                ex.copy(sets = combined)
+            } else ex
+        }
+        val updated = currentWorkout.copy(exercises = updatedExercises)
+        updateState { copy(workout = updated) }
+        repository.updateActiveWorkout(updated)
+        sendEffect(WorkoutUiEffect.TriggerHaptic)
+    }
+
     private fun applyPreviousSet(exerciseId: String, setId: String) {
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) {
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
                 ex.copy(sets = ex.sets.map { s ->
                     if (s.id == setId && s.previousWeightKg != null && s.previousReps != null) {
                         s.copy(weightKg = s.previousWeightKg, reps = s.previousReps)
@@ -201,7 +263,7 @@ class WorkoutViewModel(
     private fun updateExerciseNotes(exerciseId: String, notes: String) {
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) ex.copy(notes = notes) else ex
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) ex.copy(notes = notes) else ex
         }
         val updated = currentWorkout.copy(exercises = updatedExercises)
         updateState { copy(workout = updated) }
@@ -213,12 +275,32 @@ class WorkoutViewModel(
         var becomesCompleted = false
 
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) {
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
+                val isDur = SimpleWorkoutMath.isDurationOnlyExercise(ex.exerciseName, ex.measurementType)
+                val isBw = SimpleWorkoutMath.isBodyweightExercise(ex.equipment, ex.measurementType)
                 ex.copy(sets = ex.sets.map { s ->
                     if (s.id == setId) {
                         val newCompleted = !s.isCompleted
                         becomesCompleted = newCompleted
-                        s.copy(isCompleted = newCompleted)
+                        if (newCompleted) {
+                            val promotedWeight = if (!isDur && !isBw && s.weightKg == 0.0 && (s.previousWeightKg ?: 0.0) > 0.0) {
+                                s.previousWeightKg!!
+                            } else {
+                                s.weightKg
+                            }
+                            val promotedReps = if (s.reps == 0 && (s.previousReps ?: 0) > 0) {
+                                s.previousReps!!
+                            } else {
+                                s.reps
+                            }
+                            s.copy(
+                                weightKg = promotedWeight,
+                                reps = promotedReps,
+                                isCompleted = true
+                            )
+                        } else {
+                            s.copy(isCompleted = false)
+                        }
                     } else s
                 })
             } else ex
@@ -238,7 +320,7 @@ class WorkoutViewModel(
     private fun cycleSetType(exerciseId: String, setId: String) {
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) {
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
                 ex.copy(sets = ex.sets.map { s ->
                     if (s.id == setId) {
                         val nextType = when (s.type) {
@@ -260,18 +342,20 @@ class WorkoutViewModel(
     private fun addSetToExercise(exerciseId: String) {
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) {
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
                 val lastSet = ex.sets.lastOrNull()
                 val nextSetNumber = ex.sets.size + 1
+                val isDur = SimpleWorkoutMath.isDurationOnlyExercise(ex.exerciseName, ex.measurementType)
                 val newSet = WorkoutSet(
                     id = PlatformBridge.generateUuid(),
                     setNumber = nextSetNumber,
-                    weightKg = lastSet?.weightKg ?: 40.0,
-                    reps = lastSet?.reps ?: 10,
+                    weightKg = lastSet?.weightKg ?: 0.0,
+                    reps = lastSet?.reps ?: if (isDur) 60 else 10,
+                    durationSeconds = if (isDur) (lastSet?.durationSeconds ?: lastSet?.reps ?: 60) else null,
                     setType = "normal",
                     isCompleted = false,
-                    previousWeightKg = lastSet?.previousWeightKg ?: lastSet?.weightKg,
-                    previousReps = lastSet?.previousReps ?: lastSet?.reps
+                    previousWeightKg = lastSet?.previousWeightKg ?: lastSet?.weightKg?.takeIf { it > 0.0 },
+                    previousReps = lastSet?.previousReps ?: lastSet?.reps?.takeIf { it > 0 }
                 )
                 ex.copy(sets = ex.sets + newSet)
             } else ex
@@ -284,7 +368,7 @@ class WorkoutViewModel(
     private fun deleteSet(exerciseId: String, setId: String) {
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
-            if (ex.exerciseId == exerciseId) {
+            if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
                 val filtered = ex.sets.filter { it.id != setId }
                 val renumbered = filtered.mapIndexed { index, s -> s.copy(setNumber = index + 1) }
                 ex.copy(sets = renumbered)
@@ -298,6 +382,7 @@ class WorkoutViewModel(
     private fun addOrSwapExercise(exercise: Exercise) {
         val currentWorkout = currentState.workout ?: return
         val swappingId = currentState.swappingExerciseId
+        val isDur = SimpleWorkoutMath.isDurationOnlyExercise(exercise.name, exercise.measurementType)
 
         val newExercise = WorkoutExercise(
             instanceId = PlatformBridge.generateUuid(),
@@ -312,7 +397,8 @@ class WorkoutViewModel(
                     id = PlatformBridge.generateUuid(),
                     setNumber = 1,
                     weightKg = 0.0,
-                    reps = 10,
+                    reps = if (isDur) 60 else 10,
+                    durationSeconds = if (isDur) 60 else null,
                     setType = "normal",
                     isCompleted = false
                 )
@@ -321,7 +407,7 @@ class WorkoutViewModel(
 
         val updatedList = if (swappingId != null) {
             currentWorkout.exercises.map { existing ->
-                if (existing.exerciseId == swappingId) {
+                if (matchesExerciseTarget(currentWorkout.exercises, existing, swappingId)) {
                     newExercise.copy(
                         orderIndex = existing.orderIndex,
                         sets = existing.sets.mapIndexed { index, set ->
@@ -330,7 +416,8 @@ class WorkoutViewModel(
                                 setNumber = index + 1,
                                 setType = set.setType,
                                 weightKg = 0.0,
-                                reps = 10,
+                                reps = if (isDur) 60 else 10,
+                                durationSeconds = if (isDur) 60 else null,
                                 isCompleted = false
                             )
                         }.ifEmpty { newExercise.sets }
@@ -377,7 +464,11 @@ class WorkoutViewModel(
 
     private fun removeExerciseFromWorkout(exerciseId: String) {
         val currentWorkout = currentState.workout ?: return
-        val updated = currentWorkout.copy(exercises = currentWorkout.exercises.filter { it.exerciseId != exerciseId })
+        val updated = currentWorkout.copy(
+            exercises = currentWorkout.exercises.filterNot {
+                matchesExerciseTarget(currentWorkout.exercises, it, exerciseId)
+            }
+        )
         updateState { copy(workout = updated) }
         repository.updateActiveWorkout(updated)
     }

@@ -5,6 +5,7 @@ import dev.neverpaid.health.core.mvi.UiEffect
 import dev.neverpaid.health.core.mvi.UiState
 import dev.neverpaid.health.domain.model.ChatMessage
 import dev.neverpaid.health.domain.model.CoachInsight
+import dev.neverpaid.health.domain.model.ReadinessAssessment
 import dev.neverpaid.health.domain.model.SuggestedWorkoutPlan
 
 data class CoachUiState(
@@ -25,6 +26,10 @@ sealed interface CoachUiAction : UiAction {
     data object OnClearChatHistory : CoachUiAction
     data class OnStartSuggestedWorkout(val plan: SuggestedWorkoutPlan) : CoachUiAction
     data class OnSaveSuggestedRoutine(val plan: SuggestedWorkoutPlan) : CoachUiAction
+    data class OnSubmitReadinessAssessment(
+        val assessment: ReadinessAssessment,
+        val promptSummary: String
+    ) : CoachUiAction
 }
 
 sealed interface CoachUiEffect : UiEffect {

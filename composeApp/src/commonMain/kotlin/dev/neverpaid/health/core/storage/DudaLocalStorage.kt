@@ -2,17 +2,22 @@ package dev.neverpaid.health.core.storage
 
 import dev.neverpaid.health.core.platform.PlatformBridge
 import dev.neverpaid.health.domain.model.ActiveProgramBundle
+import dev.neverpaid.health.domain.model.ActivityLogItem
+import dev.neverpaid.health.domain.model.AthleteHabit
 import dev.neverpaid.health.domain.model.BodyMeasurement
+import dev.neverpaid.health.domain.model.FastingSession
 import dev.neverpaid.health.domain.model.FocusTimerState
 import dev.neverpaid.health.domain.model.MealLog
 import dev.neverpaid.health.domain.model.PersistedRestTimerState
 import dev.neverpaid.health.domain.model.ProgramComment
+import dev.neverpaid.health.domain.model.ReadinessAssessment
 import dev.neverpaid.health.domain.model.Routine
 import dev.neverpaid.health.domain.model.TodoTask
 import dev.neverpaid.health.domain.model.TrainingProgram
 import dev.neverpaid.health.domain.model.UserProfileDto
 import dev.neverpaid.health.domain.model.Workout
 import dev.neverpaid.health.domain.repository.UserPreferencesData
+import kotlinx.datetime.Instant
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -42,6 +47,11 @@ object DudaLocalStorage {
     private const val KEY_ACTIVE_PROGRAM_BUNDLE = "np_active_program_bundle_v2"
     private const val KEY_CUSTOM_PROGRAMS = "np_custom_programs_v2"
     private const val KEY_PROGRAM_COMMENTS_PREFIX = "np_prog_comments_v2_"
+    private const val KEY_ATHLETE_HABITS = "np_athlete_habits_v1"
+    private const val KEY_FASTING_SESSION = "np_fasting_session_v1"
+    private const val KEY_READINESS_ASSESSMENT = "np_readiness_assessment_v1"
+    private const val KEY_OFFLINE_TODOS_MASTER = "np_offline_todos_master_v1"
+    private const val KEY_OFFLINE_ACTIVITY_LOGS_PREFIX = "np_offline_activity_logs_v1_"
 
     fun getAccessToken(): String? {
         val raw = PlatformBridge.getString(KEY_ACCESS_TOKEN)
@@ -172,7 +182,17 @@ object DudaLocalStorage {
     fun getWorkoutHistory(): List<Workout> {
         val str = PlatformBridge.getString(KEY_WORKOUT_HISTORY) ?: return emptyList()
         return try {
-            json.decodeFromString<List<Workout>>(str)
+            json.decodeFromString<List<Workout>>(str).map { w ->
+                val finished = w.isFinished ||
+                    w.status.lowercase() in setOf("completed", "finished") ||
+                    !w.finishedAt.isNullOrBlank()
+                val startMs = if (w.startTimeEpochMs > 0L) {
+                    w.startTimeEpochMs
+                } else {
+                    runCatching { Instant.parse(w.startedAt.trim()).toEpochMilliseconds() }.getOrDefault(0L)
+                }
+                w.copy(isFinished = finished, startTimeEpochMs = startMs)
+            }
         } catch (_: Throwable) {
             emptyList()
         }
@@ -275,6 +295,79 @@ object DudaLocalStorage {
 
     fun setProgramComments(programId: String, list: List<ProgramComment>) {
         PlatformBridge.putString(KEY_PROGRAM_COMMENTS_PREFIX + programId, json.encodeToString(list))
+    }
+
+    fun getAthleteHabits(): List<AthleteHabit>? {
+        val str = PlatformBridge.getString(KEY_ATHLETE_HABITS) ?: return null
+        return try {
+            json.decodeFromString<List<AthleteHabit>>(str)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun setAthleteHabits(list: List<AthleteHabit>) {
+        PlatformBridge.putString(KEY_ATHLETE_HABITS, json.encodeToString(list))
+    }
+
+    fun getFastingSession(): FastingSession? {
+        val str = PlatformBridge.getString(KEY_FASTING_SESSION) ?: return null
+        return try {
+            json.decodeFromString<FastingSession>(str)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun setFastingSession(session: FastingSession?) {
+        if (session == null) {
+            PlatformBridge.remove(KEY_FASTING_SESSION)
+        } else {
+            PlatformBridge.putString(KEY_FASTING_SESSION, json.encodeToString(session))
+        }
+    }
+
+    fun getLatestReadinessAssessment(): ReadinessAssessment? {
+        val str = PlatformBridge.getString(KEY_READINESS_ASSESSMENT) ?: return null
+        return try {
+            json.decodeFromString<ReadinessAssessment>(str)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun setLatestReadinessAssessment(assessment: ReadinessAssessment?) {
+        if (assessment == null) {
+            PlatformBridge.remove(KEY_READINESS_ASSESSMENT)
+        } else {
+            PlatformBridge.putString(KEY_READINESS_ASSESSMENT, json.encodeToString(assessment))
+        }
+    }
+
+    fun getOfflineTodosMaster(): List<TodoTask> {
+        val str = PlatformBridge.getString(KEY_OFFLINE_TODOS_MASTER) ?: return emptyList()
+        return try {
+            json.decodeFromString<List<TodoTask>>(str)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun setOfflineTodosMaster(list: List<TodoTask>) {
+        PlatformBridge.putString(KEY_OFFLINE_TODOS_MASTER, json.encodeToString(list))
+    }
+
+    fun getOfflineActivityLogs(date: String): List<ActivityLogItem> {
+        val str = PlatformBridge.getString(KEY_OFFLINE_ACTIVITY_LOGS_PREFIX + date) ?: return emptyList()
+        return try {
+            json.decodeFromString<List<ActivityLogItem>>(str)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun setOfflineActivityLogs(date: String, list: List<ActivityLogItem>) {
+        PlatformBridge.putString(KEY_OFFLINE_ACTIVITY_LOGS_PREFIX + date, json.encodeToString(list))
     }
 
     fun clearAuthSession() {

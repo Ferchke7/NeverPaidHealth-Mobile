@@ -89,6 +89,7 @@ import dev.neverpaid.health.core.designsystem.TextMuted
 import dev.neverpaid.health.core.designsystem.TextPrimary
 import dev.neverpaid.health.core.designsystem.TextSecondary
 import dev.neverpaid.health.core.i18n.LocalDudaStrings
+import dev.neverpaid.health.core.math.SetHistoryCalculator
 import dev.neverpaid.health.core.platform.PlatformBridge
 import dev.neverpaid.health.domain.model.PersonalRecord
 import dev.neverpaid.health.domain.model.Workout
@@ -152,15 +153,9 @@ fun ProgressScreen(
     if (state.isLoading && state.totalWorkouts == 0 && state.workoutHistory.isEmpty()) {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "header") {
-                GymPageHeader(
-                    title = strings.progressTitle,
-                    subtitle = "Динамика силы и личные рекорды"
-                )
-            }
             item(key = "loading") {
                 GymLoadingCard(
                     title = strings.progressTitle,
@@ -172,9 +167,9 @@ fun ProgressScreen(
     }
 
     val topTabs = listOf(
-        "Прогрессия & PR",
-        "Баланс & Тоннаж",
-        "1RM & Стандарты"
+        strings.progressTabVolume,
+        strings.progressTabMuscles,
+        strings.progressTabStandards
     )
 
     LazyColumn(
@@ -182,23 +177,11 @@ fun ProgressScreen(
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
-            top = 8.dp,
+            top = 10.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "page_header", contentType = "header") {
-            RoyalHeroCard(bottomExtraPadding = 20.dp) {
-                Text(
-                    text = strings.progressTitle,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-0.7).sp,
-                    color = InkWhite
-                )
-            }
-        }
-
         item(key = "top_tabs", contentType = "tabs") {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -237,12 +220,12 @@ fun ProgressScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         GymOutlineButton(
-                            text = "История тренировок",
+                            text = strings.navHistory,
                             onClick = onNavigateToHistory,
                             modifier = Modifier.weight(1f)
                         )
                         GymOutlineButton(
-                            text = "Метрики тела",
+                            text = strings.navBody,
                             onClick = onNavigateToBody,
                             modifier = Modifier.weight(1f)
                         )
@@ -269,12 +252,12 @@ fun ProgressScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         GymOutlineButton(
-                            text = "История тренировок",
+                            text = strings.navHistory,
                             onClick = onNavigateToHistory,
                             modifier = Modifier.weight(1f)
                         )
                         GymOutlineButton(
-                            text = "1RM & Стандарты",
+                            text = strings.progressTabStandards,
                             onClick = { onAction(ProgressUiAction.OnSelectTab(2)) },
                             modifier = Modifier.weight(1f)
                         )
@@ -292,12 +275,12 @@ fun ProgressScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         GymOutlineButton(
-                            text = "История тренировок",
+                            text = strings.navHistory,
                             onClick = onNavigateToHistory,
                             modifier = Modifier.weight(1f)
                         )
                         GymOutlineButton(
-                            text = "Прогрессия & PR",
+                            text = strings.progressTabVolume,
                             onClick = { onAction(ProgressUiAction.OnSelectTab(0)) },
                             modifier = Modifier.weight(1f)
                         )
@@ -310,6 +293,8 @@ fun ProgressScreen(
 
 @Composable
 private fun ProgressKpiGrid(state: ProgressUiState) {
+    val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val totalHoursNum = remember(state.workoutHistory) {
         val totalSec = state.workoutHistory.sumOf { it.durationSeconds.coerceAtLeast(0L) }
         val hrs = totalSec / 3600.0
@@ -317,14 +302,24 @@ private fun ProgressKpiGrid(state: ProgressUiState) {
         if (rounded % 1.0 == 0.0) "${rounded.toInt()}" else "$rounded"
     }
 
-    val (tonnageValue, tonnageUnit) = remember(state.totalVolumeKg) {
+    val (tonnageValue, tonnageUnit) = remember(state.totalVolumeKg, strings.summaryTonsUnit, strings.unitKg) {
         if (state.totalVolumeKg >= 1000.0) {
             val tons = round((state.totalVolumeKg / 1000.0) * 10.0) / 10.0
             val num = if (tons % 1.0 == 0.0) "${tons.toInt()}" else "$tons"
-            num to "т"
+            num to strings.summaryTonsUnit
         } else {
-            "${round(state.totalVolumeKg).toInt()}" to "кг"
+            "${round(state.totalVolumeKg).toInt()}" to strings.unitKg
         }
+    }
+    val gymHoursLabel = when (lang) {
+        "uz" -> "Zaldagi vaqt"
+        "en" -> "Gym Time"
+        else -> "Время в зале"
+    }
+    val hourUnit = when (lang) {
+        "uz" -> "soat"
+        "en" -> "h"
+        else -> "ч"
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -333,12 +328,12 @@ private fun ProgressKpiGrid(state: ProgressUiState) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             GymStatTile(
-                label = "Тренировки",
+                label = strings.workoutsDone,
                 value = "${state.totalWorkouts}",
                 modifier = Modifier.weight(1f)
             )
             GymStatTile(
-                label = "Общий тоннаж",
+                label = strings.workoutTotalVolume,
                 value = tonnageValue,
                 unit = tonnageUnit,
                 valueColor = AccentLime,
@@ -350,15 +345,15 @@ private fun ProgressKpiGrid(state: ProgressUiState) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             GymStatTile(
-                label = "Личные рекорды",
+                label = strings.progressHallOfFame,
                 value = "${state.personalRecords.size}",
                 valueColor = AmberWarm,
                 modifier = Modifier.weight(1f)
             )
             GymStatTile(
-                label = "Время в зале",
+                label = gymHoursLabel,
                 value = totalHoursNum,
-                unit = "ч",
+                unit = hourUnit,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -371,53 +366,63 @@ private fun ExerciseProgressionCard(
     workoutHistory: List<Workout>,
     personalRecords: List<PersonalRecord>
 ) {
+    val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val exerciseNames = remember(workoutHistory, personalRecords) {
         val fromHistory = workoutHistory.flatMap { it.exercises }.map { it.exerciseName }.filter { it.isNotBlank() }
         val fromPrs = personalRecords.map { it.exerciseName }.filter { it.isNotBlank() }
-        (fromPrs + fromHistory).distinct().ifEmpty { listOf("Жим штанги лёжа") }
+        val seenKeys = mutableSetOf<String>()
+        (fromPrs + fromHistory).filter { name ->
+            seenKeys.add(SetHistoryCalculator.canonicalExerciseKey(name))
+        }
     }
 
     var selectedExerciseName by remember(exerciseNames) {
-        mutableStateOf(exerciseNames.first())
+        mutableStateOf(exerciseNames.firstOrNull() ?: "")
     }
     var showExerciseSelectorSheet by remember { mutableStateOf(false) }
     var metricIndex by remember { mutableIntStateOf(0) } // 0: weight, 1: e1rm, 2: volume
     var rangeIndex by remember { mutableIntStateOf(1) } // 0: 1m, 1: 3m, 2: All
 
     val samples = remember(workoutHistory, selectedExerciseName, rangeIndex) {
-        val tz = TimeZone.currentSystemDefault()
-        val nowMs = PlatformBridge.currentTimeMillis()
-        val cutoffMs = when (rangeIndex) {
-            0 -> nowMs - 30L * 86_400_000L
-            1 -> nowMs - 90L * 86_400_000L
-            else -> 0L
-        }
-
-        workoutHistory
-            .filter { it.isFinished && it.startTimeEpochMs >= cutoffMs }
-            .sortedBy { it.startTimeEpochMs }
-            .mapNotNull { w ->
-                val matchingEx = w.exercises.filter {
-                    it.exerciseName.equals(selectedExerciseName, ignoreCase = true)
-                }
-                if (matchingEx.isEmpty()) return@mapNotNull null
-
-                val sets = matchingEx.flatMap { it.sets }.filter { it.weightKg > 0 && it.reps > 0 }
-                if (sets.isEmpty()) return@mapNotNull null
-
-                val maxW = sets.maxOf { it.weightKg }
-                val best1RM = sets.maxOf { it.weightKg * (1.0 + it.reps / 30.0) }
-                val vol = sets.sumOf { it.weightKg * it.reps }
-                val date = Instant.fromEpochMilliseconds(w.startTimeEpochMs).toLocalDateTime(tz).date
-                val label = "${date.dayOfMonth.toString().padStart(2, '0')}.${date.monthNumber.toString().padStart(2, '0')}"
-
-                ChartSamplePoint(
-                    dateLabel = label,
-                    maxWeightKg = maxW,
-                    bestE1rmKg = round(best1RM * 10.0) / 10.0,
-                    totalVolumeKg = round(vol)
-                )
+        if (selectedExerciseName.isBlank()) {
+            emptyList()
+        } else {
+            val targetKey = SetHistoryCalculator.canonicalExerciseKey(selectedExerciseName)
+            val tz = TimeZone.currentSystemDefault()
+            val nowMs = PlatformBridge.currentTimeMillis()
+            val cutoffMs = when (rangeIndex) {
+                0 -> nowMs - 30L * 86_400_000L
+                1 -> nowMs - 90L * 86_400_000L
+                else -> 0L
             }
+
+            workoutHistory
+                .filter { it.isFinished && it.startTimeEpochMs >= cutoffMs }
+                .sortedBy { it.startTimeEpochMs }
+                .mapNotNull { w ->
+                    val matchingEx = w.exercises.filter {
+                        SetHistoryCalculator.canonicalExerciseKey(it.exerciseName) == targetKey
+                    }
+                    if (matchingEx.isEmpty()) return@mapNotNull null
+
+                    val sets = matchingEx.flatMap { it.sets }.filter { it.weightKg > 0 && it.reps > 0 }
+                    if (sets.isEmpty()) return@mapNotNull null
+
+                    val maxW = sets.maxOf { it.weightKg }
+                    val best1RM = sets.maxOf { it.weightKg * (1.0 + it.reps / 30.0) }
+                    val vol = sets.sumOf { it.weightKg * it.reps }
+                    val date = Instant.fromEpochMilliseconds(w.startTimeEpochMs).toLocalDateTime(tz).date
+                    val label = "${date.dayOfMonth.toString().padStart(2, '0')}.${date.monthNumber.toString().padStart(2, '0')}"
+
+                    ChartSamplePoint(
+                        dateLabel = label,
+                        maxWeightKg = maxW,
+                        bestE1rmKg = round(best1RM * 10.0) / 10.0,
+                        totalVolumeKg = round(vol)
+                    )
+                }
+        }
     }
 
     val values = samples.map { s ->
@@ -433,18 +438,41 @@ private fun ExerciseProgressionCard(
         round(((currentMax - firstVal) / firstVal) * 100.0).toInt()
     } else 0
 
+    val sectionTitle = when (lang) {
+        "uz" -> "Mashq progressiyasi"
+        "en" -> "Exercise Progression"
+        else -> "Прогрессия упражнения"
+    }
+    val changeBtnLabel = when (lang) {
+        "uz" -> "Almashtirish"
+        "en" -> "Change"
+        else -> "Сменить"
+    }
+    val metricTabs = when (lang) {
+        "uz" -> listOf("Vazn", "1TM", "Hajm")
+        "en" -> listOf("Weight", "1RM", "Volume")
+        else -> listOf("Вес", "1RM", "Объём")
+    }
+    val rangeTabs = when (lang) {
+        "uz" -> listOf("1O", "3O", "Barchasi")
+        "en" -> listOf("1M", "3M", "All")
+        else -> listOf("1М", "3М", "Все")
+    }
+
     GymCard {
         GymSectionTitle(
-            title = "Прогрессия упражнения",
-            actionLabel = "Сменить",
-            onAction = { showExerciseSelectorSheet = true }
+            title = sectionTitle,
+            actionLabel = if (exerciseNames.size > 1) changeBtnLabel else null,
+            onAction = if (exerciseNames.size > 1) ({ showExerciseSelectorSheet = true }) else null
         )
 
-        GymOutlineButton(
-            text = selectedExerciseName,
-            onClick = { showExerciseSelectorSheet = true },
-            fillWidth = true
-        )
+        if (selectedExerciseName.isNotBlank()) {
+            GymOutlineButton(
+                text = selectedExerciseName,
+                onClick = { if (exerciseNames.isNotEmpty()) showExerciseSelectorSheet = true },
+                fillWidth = true
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -455,7 +483,7 @@ private fun ExerciseProgressionCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("Вес", "1RM", "Объём").forEachIndexed { idx, label ->
+                metricTabs.forEachIndexed { idx, label ->
                     GymPillTab(
                         text = label,
                         selected = metricIndex == idx,
@@ -467,7 +495,7 @@ private fun ExerciseProgressionCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("1М", "3М", "Все").forEachIndexed { idx, label ->
+                rangeTabs.forEachIndexed { idx, label ->
                     GymPillTab(
                         text = label,
                         selected = rangeIndex == idx,
@@ -478,41 +506,69 @@ private fun ExerciseProgressionCard(
         }
 
         if (values.isEmpty()) {
+            val emptyHint = if (selectedExerciseName.isBlank()) {
+                when (lang) {
+                    "uz" -> "Birinchi mashg'ulotni yakunlang va mashqlar bo'yicha o'sish grafiklarini kuzating."
+                    "en" -> "Complete your first workout to unlock exercise progression charts."
+                    else -> "Завершите первую тренировку, чтобы построить графики прогрессии по упражнениям."
+                }
+            } else {
+                when (lang) {
+                    "uz" -> "«$selectedExerciseName» bilan mashg'ulotni yakunlang."
+                    "en" -> "Complete a workout with \"$selectedExerciseName\" in this period to plot progression."
+                    else -> "Завершите тренировку с «$selectedExerciseName», чтобы построить график прогрессии."
+                }
+            }
             GymInnerWell {
                 Text(
-                    text = "Нет данных за выбранный период",
+                    text = strings.noData,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Завершите тренировку с «$selectedExerciseName», чтобы построить график прогрессии.",
+                    text = emptyHint,
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
             }
         } else {
+            val bestLabel = when (lang) {
+                "uz" -> "Eng yaxshi"
+                "en" -> "Best"
+                else -> "Лучший"
+            }
+            val trendLabel = when (lang) {
+                "uz" -> "O'zgarish"
+                "en" -> "Trend"
+                else -> "Динамика"
+            }
+            val startLabel = when (lang) {
+                "uz" -> "Boshlang'ich"
+                "en" -> "Start"
+                else -> "Старт"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 InnerMetricTile(
-                    label = "Лучший",
-                    value = "${formatCleanKg(currentMax)} кг",
+                    label = bestLabel,
+                    value = "${formatCleanKg(currentMax)} ${strings.unitKg}",
                     valueColor = TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 val sign = if (deltaPct >= 0) "+" else ""
                 InnerMetricTile(
-                    label = "Динамика",
+                    label = trendLabel,
                     value = "$sign$deltaPct%",
                     valueColor = AccentLime,
                     modifier = Modifier.weight(1f)
                 )
                 InnerMetricTile(
-                    label = "Старт",
-                    value = "${formatCleanKg(firstVal)} кг",
+                    label = startLabel,
+                    value = "${formatCleanKg(firstVal)} ${strings.unitKg}",
                     valueColor = TextSecondary,
                     modifier = Modifier.weight(1f)
                 )
@@ -521,7 +577,7 @@ private fun ExerciseProgressionCard(
             GymLineChart(
                 labels = samples.map { it.dateLabel },
                 values = values,
-                unitLabel = "кг"
+                unitLabel = strings.unitKg
             )
         }
     }
@@ -1096,20 +1152,48 @@ private fun TonnageTrendCard(
     val avgVol = if (bars.isNotEmpty()) totalVol / bars.size else 0.0
     val peakVol = bars.maxOfOrNull { it.volumeKg } ?: 0.0
 
+    val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
+    val byWeeksLabel = when (lang) {
+        "uz" -> "Haftalar bo'yicha"
+        "en" -> "By Weeks"
+        else -> "По неделям"
+    }
+    val bySessionsLabel = when (lang) {
+        "uz" -> "Mashg'ulotlar bo'yicha"
+        "en" -> "By Workouts"
+        else -> "По тренировкам"
+    }
+    val totalLabel = when (lang) {
+        "uz" -> "Jami"
+        "en" -> "Total"
+        else -> "Всего"
+    }
+    val avgLabel = when (lang) {
+        "uz" -> "O'rtacha"
+        "en" -> "Average"
+        else -> "Средний"
+    }
+    val peakLabel = when (lang) {
+        "uz" -> "Eng yuqori"
+        "en" -> "Peak"
+        else -> "Пик"
+    }
+
     GymCard {
-        GymSectionTitle(title = "Тоннаж")
+        GymSectionTitle(title = strings.volumeTonnage)
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             GymPillTab(
-                text = "По неделям",
+                text = byWeeksLabel,
                 selected = modeIndex == 0,
                 onClick = { modeIndex = 0 }
             )
             GymPillTab(
-                text = "По тренировкам",
+                text = bySessionsLabel,
                 selected = modeIndex == 1,
                 onClick = { modeIndex = 1 }
             )
@@ -1120,19 +1204,19 @@ private fun TonnageTrendCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             InnerMetricTile(
-                label = "Всего",
+                label = totalLabel,
                 value = formatTonsCompact(totalVol),
                 valueColor = TextPrimary,
                 modifier = Modifier.weight(1f)
             )
             InnerMetricTile(
-                label = "Средний",
+                label = avgLabel,
                 value = formatTonsCompact(avgVol),
                 valueColor = TextPrimary,
                 modifier = Modifier.weight(1f)
             )
             InnerMetricTile(
-                label = "Пик",
+                label = peakLabel,
                 value = formatTonsCompact(peakVol),
                 valueColor = AccentLime,
                 modifier = Modifier.weight(1f)
@@ -1142,19 +1226,12 @@ private fun TonnageTrendCard(
         if (bars.isEmpty() || bars.all { it.volumeKg <= 0.0 }) {
             GymInnerWell {
                 Text(
-                    text = "Пока нет данных о тоннаже",
+                    text = strings.noData,
                     fontSize = 14.sp,
                     color = TextSecondary
                 )
             }
         } else {
-            DualBarWeeklyComparisonChart(
-                bars = bars.map { it.label to it.volumeKg },
-                title = "",
-                primaryLegendLabel = "Тоннаж",
-                secondaryLegendLabel = "Среднее",
-                unitLabel = "кг"
-            )
             GymTonnageBarChart(samples = bars)
         }
     }
@@ -1250,20 +1327,79 @@ private fun GymTonnageBarChart(samples: List<TonnageBarSample>) {
 }
 
 private data class StrengthExerciseStandard(
-    val name: String,
+    val id: String,
+    val nameRu: String,
+    val nameUz: String,
+    val nameEn: String,
+    val aliases: List<String>,
     val thresholdsKg: List<Int>
-)
+) {
+    fun localizedName(lang: String): String = when (lang.lowercase()) {
+        "uz" -> nameUz
+        "en" -> nameEn
+        else -> nameRu
+    }
+
+    fun matches(exerciseName: String): Boolean {
+        val candidateKey = SetHistoryCalculator.canonicalExerciseKey(exerciseName)
+        if (candidateKey == SetHistoryCalculator.canonicalExerciseKey(nameEn) ||
+            candidateKey == SetHistoryCalculator.canonicalExerciseKey(nameRu)
+        ) {
+            return true
+        }
+        val lower = exerciseName.lowercase()
+        return aliases.any { lower.contains(it) }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
+    val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
+
     val standardsCatalog = remember {
         listOf(
-            StrengthExerciseStandard("Жим лёжа", listOf(50, 75, 100, 125, 155)),
-            StrengthExerciseStandard("Приседания со штангой", listOf(65, 95, 130, 165, 200)),
-            StrengthExerciseStandard("Становая тяга", listOf(80, 115, 155, 195, 235)),
-            StrengthExerciseStandard("Жим стоя", listOf(35, 50, 68, 88, 110)),
-            StrengthExerciseStandard("Тяга штанги в наклоне", listOf(45, 68, 92, 115, 140))
+            StrengthExerciseStandard(
+                id = "bench",
+                nameRu = "Жим штанги лёжа",
+                nameUz = "Yotgan holda shtanga siqish",
+                nameEn = "Barbell Bench Press",
+                aliases = listOf("bench press", "жим лёжа", "жим лежа", "жим штанги лёжа", "жим штанги лежа", "shtanga siqish"),
+                thresholdsKg = listOf(50, 75, 100, 125, 155)
+            ),
+            StrengthExerciseStandard(
+                id = "squat",
+                nameRu = "Приседания со штангой",
+                nameUz = "Shtanga bilan o'tirib-turish",
+                nameEn = "Barbell Squat",
+                aliases = listOf("barbell squat", "back squat", "squat", "присед", "o'tirib-turish"),
+                thresholdsKg = listOf(65, 95, 130, 165, 200)
+            ),
+            StrengthExerciseStandard(
+                id = "deadlift",
+                nameRu = "Становая тяга",
+                nameUz = "Stanovaya tortish",
+                nameEn = "Barbell Deadlift",
+                aliases = listOf("deadlift", "становая", "stanovaya"),
+                thresholdsKg = listOf(80, 115, 155, 195, 235)
+            ),
+            StrengthExerciseStandard(
+                id = "ohp",
+                nameRu = "Армейский жим стоя",
+                nameUz = "Tik turib shtanga siqish",
+                nameEn = "Overhead Press",
+                aliases = listOf("overhead press", "military press", "shoulder press", "жим стоя", "армейский жим"),
+                thresholdsKg = listOf(35, 50, 68, 88, 110)
+            ),
+            StrengthExerciseStandard(
+                id = "row",
+                nameRu = "Тяга штанги в наклоне",
+                nameUz = "Egilib shtanga tortish",
+                nameEn = "Barbell Bent Over Row",
+                aliases = listOf("bent over row", "barbell row", "тяга штанги в наклоне", "egilib shtanga"),
+                thresholdsKg = listOf(45, 68, 92, 115, 140)
+            )
         )
     }
 
@@ -1271,40 +1407,67 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
     var showStandardSheet by remember { mutableStateOf(false) }
 
     val matchingPr = remember(selectedStandard, personalRecords) {
-        personalRecords.firstOrNull {
-            it.exerciseName.contains(selectedStandard.name.substringBefore(" "), ignoreCase = true)
-        }
+        personalRecords
+            .filter { selectedStandard.matches(it.exerciseName) && it.weightKg > 0.0 && it.reps > 0 }
+            .maxByOrNull { it.e1rmKg.takeIf { e -> e > 0.0 } ?: it.weightKg }
     }
 
-    var weightText by remember(matchingPr?.exerciseId) {
+    var weightText by remember(selectedStandard.id, matchingPr?.exerciseId, matchingPr?.weightKg) {
         mutableStateOf(
-            matchingPr?.let { formatCleanKg(it.weightKg) } ?: "100"
+            matchingPr?.let { formatCleanKg(it.weightKg) } ?: ""
         )
     }
-    var repsText by remember(matchingPr?.exerciseId) {
+    var repsText by remember(selectedStandard.id, matchingPr?.exerciseId, matchingPr?.reps) {
         mutableStateOf(
-            matchingPr?.let { it.reps.toString() } ?: "8"
+            matchingPr?.let { it.reps.coerceAtLeast(1).toString() } ?: ""
         )
     }
     var useBrzycki by remember { mutableStateOf(true) }
 
-    val wKg = weightText.replace(",", ".").toDoubleOrNull()?.coerceIn(1.0, 600.0) ?: 100.0
-    val reps = repsText.toIntOrNull()?.coerceIn(1, 30) ?: 8
+    val wKg = weightText.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0.0 }?.coerceIn(1.0, 600.0)
+    val reps = repsText.toIntOrNull()?.takeIf { it > 0 }?.coerceIn(1, 30)
+    val hasValidInput = wKg != null && reps != null
 
-    val brzycki1RM = if (reps == 1) wKg else if (reps >= 37) wKg * 2.0 else wKg * 36.0 / (37.0 - reps)
-    val epley1RM = if (reps == 1) wKg else wKg * (1.0 + reps / 30.0)
+    val brzycki1RM = if (!hasValidInput) 0.0 else if (reps!! == 1) wKg!! else if (reps >= 37) wKg!! * 2.0 else wKg!! * 36.0 / (37.0 - reps)
+    val epley1RM = if (!hasValidInput) 0.0 else if (reps!! == 1) wKg!! else wKg!! * (1.0 + reps / 30.0)
     val primary1RM = round((if (useBrzycki) brzycki1RM else epley1RM) * 10.0) / 10.0
     val compare1RM = round((if (useBrzycki) epley1RM else brzycki1RM) * 10.0) / 10.0
 
+    val calcTitle = when (lang) {
+        "uz" -> "1TM Kalkulyatori"
+        "en" -> "1RM Calculator"
+        else -> "Калькулятор 1RM"
+    }
+    val exerciseActionLabel = when (lang) {
+        "uz" -> "Mashq"
+        "en" -> "Exercise"
+        else -> "Упражнение"
+    }
+    val enterValuesHint = when (lang) {
+        "uz" -> "1TM va standartlarni hisoblash uchun vazn hamda takrorlarni kiriting"
+        "en" -> "Enter barbell weight and reps to calculate your 1RM and strength tier"
+        else -> "Введите рабочий вес и повторения для расчёта 1RM и уровня силы"
+    }
+    val workingPctTitle = when (lang) {
+        "uz" -> "Ishchi foizlar"
+        "en" -> "Working Percentages"
+        else -> "Рабочие проценты"
+    }
+    val standardsTitle = when (lang) {
+        "uz" -> "Kuch standartlari"
+        "en" -> "Strength Standards"
+        else -> "Силовые стандарты"
+    }
+
     GymCard {
         GymSectionTitle(
-            title = "Калькулятор 1RM",
-            actionLabel = "Упражнение",
+            title = calcTitle,
+            actionLabel = exerciseActionLabel,
             onAction = { showStandardSheet = true }
         )
 
         GymOutlineButton(
-            text = selectedStandard.name,
+            text = selectedStandard.localizedName(lang),
             onClick = { showStandardSheet = true },
             fillWidth = true
         )
@@ -1314,16 +1477,18 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             GymLabeledField(
-                label = "Вес снаряда, кг",
+                label = strings.workoutColWeightKg,
                 value = weightText,
                 onValueChange = { weightText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                placeholder = "—",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f)
             )
             GymLabeledField(
-                label = "Повторения",
+                label = strings.workoutColRepsLabel,
                 value = repsText,
                 onValueChange = { repsText = it.filter { c -> c.isDigit() } },
+                placeholder = "—",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f)
             )
@@ -1347,7 +1512,7 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
 
         GymInnerWell {
             Text(
-                text = "РАСЧЁТНЫЙ МАКСИМУМ (1RM)",
+                text = strings.progressE1rm.uppercase(),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp,
@@ -1355,60 +1520,64 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${formatCleanKg(primary1RM)} кг",
+                text = if (hasValidInput) "${formatCleanKg(primary1RM)} ${strings.unitKg}" else "—",
                 fontSize = 36.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1).sp,
-                color = AccentLime,
+                color = if (hasValidInput) AccentLime else TextMuted,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (useBrzycki) {
-                    "По формуле Epley: ${formatCleanKg(compare1RM)} кг"
+                text = if (!hasValidInput) {
+                    enterValuesHint
+                } else if (useBrzycki) {
+                    "Epley: ${formatCleanKg(compare1RM)} ${strings.unitKg}"
                 } else {
-                    "По формуле Brzycki: ${formatCleanKg(compare1RM)} кг"
+                    "Brzycki: ${formatCleanKg(compare1RM)} ${strings.unitKg}"
                 },
                 fontSize = 13.sp,
                 color = TextSecondary
             )
         }
 
-        Text(
-            text = "Рабочие проценты",
-            fontSize = 16.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = TextPrimary
-        )
+        if (hasValidInput) {
+            Text(
+                text = workingPctTitle,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = TextPrimary
+            )
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            listOf(50, 60, 70, 80, 90).forEach { pct ->
-                val targetKg = round((primary1RM * (pct / 100.0)) * 10.0) / 10.0
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(DarkSurfaceHigh)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "$pct%",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextSecondary,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
-                    Text(
-                        text = "${formatCleanKg(targetKg)} кг",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Black,
-                        color = TextPrimary,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(50, 60, 70, 80, 90).forEach { pct ->
+                    val targetKg = round((primary1RM * (pct / 100.0)) * 10.0) / 10.0
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(DarkSurfaceHigh)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "$pct%",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextSecondary,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        Text(
+                            text = "${formatCleanKg(targetKg)} ${strings.unitKg}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
                 }
             }
         }
@@ -1416,7 +1585,7 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
         GymDivider()
 
         Text(
-            text = "Силовые стандарты",
+            text = standardsTitle,
             fontSize = 18.sp,
             fontWeight = FontWeight.ExtraBold,
             color = TextPrimary
@@ -1432,14 +1601,14 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
                     StrengthStandardCell(
                         levelName = levels[rowIdx],
                         thresholdKg = selectedStandard.thresholdsKg[rowIdx],
-                        achieved = primary1RM >= selectedStandard.thresholdsKg[rowIdx],
+                        achieved = hasValidInput && primary1RM >= selectedStandard.thresholdsKg[rowIdx],
                         modifier = Modifier.weight(1f)
                     )
                     if (rowIdx + 1 < levels.size) {
                         StrengthStandardCell(
                             levelName = levels[rowIdx + 1],
                             thresholdKg = selectedStandard.thresholdsKg[rowIdx + 1],
-                            achieved = primary1RM >= selectedStandard.thresholdsKg[rowIdx + 1],
+                            achieved = hasValidInput && primary1RM >= selectedStandard.thresholdsKg[rowIdx + 1],
                             modifier = Modifier.weight(1f)
                         )
                     } else {
@@ -1466,14 +1635,14 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Выбрать упражнение",
+                    text = strings.exercisePickTitle,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = TextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 standardsCatalog.forEach { std ->
-                    val isSelected = std.name == selectedStandard.name
+                    val isSelected = std.id == selectedStandard.id
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1488,7 +1657,7 @@ private fun OneRepMaxAndStandardsCard(personalRecords: List<PersonalRecord>) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = std.name,
+                            text = std.localizedName(lang),
                             fontSize = 15.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) AccentLime else TextPrimary

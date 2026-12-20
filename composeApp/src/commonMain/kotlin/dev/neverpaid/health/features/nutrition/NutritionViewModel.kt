@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlin.math.abs
+import kotlin.math.round
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -33,7 +35,8 @@ class NutritionViewModel(
                         targetCalories = prefs.calorieTarget,
                         targetProtein = prefs.proteinTargetG,
                         targetCarbs = prefs.carbsTargetG,
-                        targetFats = prefs.fatsTargetG
+                        targetFats = prefs.fatsTargetG,
+                        targetWaterMl = prefs.waterGoalMl
                     )
                 }
             }
@@ -48,7 +51,6 @@ class NutritionViewModel(
                 loadNutritionData(action.date)
             }
             is NutritionUiAction.OnShiftDateDays -> {
-                // Shift current date by deltaDays
                 val todayMs = PlatformBridge.currentTimeMillis()
                 val currentStr = currentState.selectedDate
                 val targetDateStr = shiftDateString(currentStr, action.deltaDays, todayMs)
@@ -74,10 +76,81 @@ class NutritionViewModel(
                 updateState { copy(aiAnalysisPreview = null) }
             }
             NutritionUiAction.OnOpenAddMealSheet -> {
-                updateState { copy(isAddMealSheetOpen = true, newMealType = currentState.selectedMealType) }
+                updateState {
+                    copy(
+                        isAddMealSheetOpen = true,
+                        editingMealId = null,
+                        aiAnalysisPreview = null,
+                        newMealType = currentState.selectedMealType,
+                        newMealName = "",
+                        newMealCalories = "",
+                        newMealProtein = "",
+                        newMealFats = "",
+                        newMealCarbs = ""
+                    )
+                }
             }
             NutritionUiAction.OnCloseAddMealSheet -> {
-                updateState { copy(isAddMealSheetOpen = false) }
+                updateState { copy(isAddMealSheetOpen = false, editingMealId = null) }
+            }
+            is NutritionUiAction.OnStartEditMeal -> {
+                val meal = action.meal
+                updateState {
+                    copy(
+                        editingMealId = meal.id,
+                        aiAnalysisPreview = null,
+                        selectedMealType = meal.mealType,
+                        newMealType = meal.mealType,
+                        newMealName = meal.name,
+                        newMealCalories = meal.calories.toString(),
+                        newMealProtein = formatMacroInput(meal.proteinG),
+                        newMealFats = formatMacroInput(meal.fatsG),
+                        newMealCarbs = formatMacroInput(meal.carbsG)
+                    )
+                }
+            }
+            NutritionUiAction.OnCancelEditMeal -> {
+                updateState {
+                    copy(
+                        editingMealId = null,
+                        aiAnalysisPreview = null,
+                        newMealName = "",
+                        newMealCalories = "",
+                        newMealProtein = "",
+                        newMealFats = "",
+                        newMealCarbs = ""
+                    )
+                }
+            }
+            is NutritionUiAction.OnRepeatMeal -> {
+                if (currentState.isSavingMeal) return
+                val src = action.meal
+                val repeated = MealLog(
+                    id = PlatformBridge.generateUuid(),
+                    date = currentState.selectedDate,
+                    mealType = src.mealType,
+                    name = src.name,
+                    calories = src.calories,
+                    proteinG = roundToTenth(src.proteinG),
+                    fatG = roundToTenth(src.fatsG),
+                    carbsG = roundToTenth(src.carbsG),
+                    items = src.items
+                )
+                persistMeal(repeated, fromAi = false, isUpdate = false)
+            }
+            is NutritionUiAction.OnLogCatalogFood -> {
+                if (currentState.isSavingMeal) return
+                val catalogMeal = MealLog(
+                    id = PlatformBridge.generateUuid(),
+                    date = currentState.selectedDate,
+                    mealType = currentState.selectedMealType.ifBlank { "lunch" },
+                    name = action.name.trim(),
+                    calories = action.calories.roundToInt().coerceAtLeast(0),
+                    proteinG = roundToTenth(action.protein.coerceAtLeast(0.0)),
+                    fatG = roundToTenth(action.fats.coerceAtLeast(0.0)),
+                    carbsG = roundToTenth(action.carbs.coerceAtLeast(0.0))
+                )
+                persistMeal(catalogMeal, fromAi = false, isUpdate = false)
             }
             is NutritionUiAction.OnMealTypeChanged -> updateState { copy(newMealType = action.type) }
             is NutritionUiAction.OnMealNameChanged -> updateState { copy(newMealName = action.name) }
@@ -94,7 +167,18 @@ class NutritionViewModel(
         mealsJob?.cancel()
         waterJob?.cancel()
         refreshJob?.cancel()
-        updateState { copy(isLoading = true, meals = emptyList(), totalCalories = 0, totalProtein = 0, totalFats = 0, totalCarbs = 0, waterMl = 0) }
+        updateState {
+            copy(
+                isLoading = true,
+                editingMealId = null,
+                meals = emptyList(),
+                totalCalories = 0,
+                totalProtein = 0.0,
+                totalFats = 0.0,
+                totalCarbs = 0.0,
+                waterMl = 0
+            )
+        }
         refreshJob = launchGuarded(
             onError = { updateState { copy(isLoading = false) } }
         ) {
@@ -109,9 +193,9 @@ class NutritionViewModel(
         ) {
             repository.getMealLogs(date).collectLatest { logs ->
                 val cals = logs.sumOf { it.calories }
-                val prot = logs.sumOf { it.proteinG }.toInt()
-                val fats = logs.sumOf { it.fatsG }
-                val carbs = logs.sumOf { it.carbsG }.toInt()
+                val prot = roundToTenth(logs.sumOf { it.proteinG })
+                val fats = roundToTenth(logs.sumOf { it.fatsG })
+                val carbs = roundToTenth(logs.sumOf { it.carbsG })
 
                 updateState {
                     copy(
@@ -148,7 +232,7 @@ class NutritionViewModel(
             return
         }
 
-        updateState { copy(isAiAnalyzing = true, aiAnalysisPreview = null) }
+        updateState { copy(isAiAnalyzing = true, aiAnalysisPreview = null, editingMealId = null) }
 
         launchGuarded(
             onError = { err ->
@@ -168,14 +252,26 @@ class NutritionViewModel(
                 copy(
                     isAiAnalyzing = false,
                     aiAnalysisPreview = result,
+                    editingMealId = null,
                     newMealName = result.mealName,
                     newMealCalories = result.totalCalories.toString(),
-                    newMealProtein = result.proteinG.toString(),
-                    newMealFats = result.fatG.toString(),
-                    newMealCarbs = result.carbsG.toString()
+                    newMealProtein = formatMacroInput(result.proteinG),
+                    newMealFats = formatMacroInput(result.fatG),
+                    newMealCarbs = formatMacroInput(result.carbsG)
                 )
             }
         }
+    }
+
+    private fun roundToTenth(value: Double): Double {
+        if (!value.isFinite()) return 0.0
+        return round(value * 10.0) / 10.0
+    }
+
+    private fun formatMacroInput(value: Double): String {
+        val rounded = roundToTenth(value)
+        val asLong = rounded.toLong()
+        return if (abs(rounded - asLong.toDouble()) < 0.001) asLong.toString() else rounded.toString()
     }
 
     private fun readNutritionNumber(input: String, fallback: Double = 0.0): Double {
@@ -192,24 +288,43 @@ class NutritionViewModel(
             mealType = currentState.selectedMealType,
             name = currentState.newMealName.trim().ifBlank { preview.mealName },
             calories = readNutritionNumber(currentState.newMealCalories, preview.calories.toDouble()).roundToInt(),
-            proteinG = readNutritionNumber(currentState.newMealProtein, preview.proteinG),
-            fatG = readNutritionNumber(currentState.newMealFats, preview.fatG),
-            carbsG = readNutritionNumber(currentState.newMealCarbs, preview.carbsG),
+            proteinG = roundToTenth(readNutritionNumber(currentState.newMealProtein, preview.proteinG)),
+            fatG = roundToTenth(readNutritionNumber(currentState.newMealFats, preview.fatG)),
+            carbsG = roundToTenth(readNutritionNumber(currentState.newMealCarbs, preview.carbsG)),
             items = preview.foodItems
         )
 
-        persistMeal(newMeal, fromAi = true)
+        persistMeal(newMeal, fromAi = true, isUpdate = false)
     }
 
     private fun saveMeal() {
         if (currentState.isSavingMeal) return
         val name = currentState.newMealName.trim()
         val cals = readNutritionNumber(currentState.newMealCalories).roundToInt()
-        val prot = readNutritionNumber(currentState.newMealProtein)
-        val fats = readNutritionNumber(currentState.newMealFats)
-        val carbs = readNutritionNumber(currentState.newMealCarbs)
+        val prot = roundToTenth(readNutritionNumber(currentState.newMealProtein))
+        val fats = roundToTenth(readNutritionNumber(currentState.newMealFats))
+        val carbs = roundToTenth(readNutritionNumber(currentState.newMealCarbs))
 
         if (name.isEmpty() || cals < 0 || listOf(prot, fats, carbs).any { !it.isFinite() || it < 0 }) return
+
+        val editingId = currentState.editingMealId
+        if (!editingId.isNullOrBlank()) {
+            val existing = currentState.meals.find { it.id == editingId }
+            val updatedMeal = MealLog(
+                id = editingId,
+                date = existing?.date?.ifBlank { currentState.selectedDate } ?: currentState.selectedDate,
+                mealType = currentState.newMealType,
+                name = name,
+                calories = cals,
+                proteinG = prot,
+                fatG = fats,
+                carbsG = carbs,
+                items = existing?.items ?: emptyList(),
+                loggedAt = existing?.loggedAt ?: ""
+            )
+            persistMeal(updatedMeal, fromAi = false, isUpdate = true)
+            return
+        }
 
         val newMeal = MealLog(
             id = PlatformBridge.generateUuid(),
@@ -222,20 +337,25 @@ class NutritionViewModel(
             carbsG = carbs
         )
 
-        persistMeal(newMeal, fromAi = false)
+        persistMeal(newMeal, fromAi = false, isUpdate = false)
     }
 
-    private fun persistMeal(meal: MealLog, fromAi: Boolean) {
+    private fun persistMeal(meal: MealLog, fromAi: Boolean, isUpdate: Boolean) {
         updateState { copy(isSavingMeal = true) }
         launchGuarded(onError = { error ->
             updateState { copy(isSavingMeal = false) }
             sendError(error)
         }) {
-            repository.addMealLog(meal)
+            if (isUpdate) {
+                repository.updateMealLog(meal)
+            } else {
+                repository.addMealLog(meal)
+            }
             updateState {
                 copy(
                     isSavingMeal = false,
                     isAddMealSheetOpen = false,
+                    editingMealId = null,
                     aiAnalysisPreview = if (fromAi) null else aiAnalysisPreview,
                     aiDescriptionInput = if (fromAi) "" else aiDescriptionInput,
                     selectedPhotoBase64 = if (fromAi) null else selectedPhotoBase64,

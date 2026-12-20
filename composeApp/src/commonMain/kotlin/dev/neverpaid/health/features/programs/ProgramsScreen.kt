@@ -139,11 +139,7 @@ fun ProgramsScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
-    val lang = when (strings.navWorkouts) {
-        "Mashg'ulotlar" -> "uz"
-        "Workouts" -> "en"
-        else -> "ru"
-    }
+    val lang = strings.languageCode
 
     if (state.isLoading && state.programs.isEmpty()) {
         Box(
@@ -169,6 +165,7 @@ fun ProgramsScreen(
             lang = lang,
             onActivate = { onAction(ProgramsUiAction.OnActivateProgram(detail.id)) },
             onDeactivate = { onAction(ProgramsUiAction.OnDeactivateProgram) },
+            onToggleLike = { onAction(ProgramsUiAction.OnToggleLikeProgram(detail.id)) },
             onStartDay = { day -> onAction(ProgramsUiAction.OnStartProgramDay(detail, day)) },
             onEdit = { onAction(ProgramsUiAction.OnOpenEditor(detail)) },
             onDelete = { onAction(ProgramsUiAction.OnDeleteProgram(detail.id)) },
@@ -221,9 +218,9 @@ fun ProgramsScreen(
     val filteredPrograms = remember(state.programs, state.activeTab, state.selectedSplitFilter, state.searchQuery, state.currentUserId) {
         state.programs.filter { prog ->
             val matchesTab = when (state.activeTab) {
-                "official" -> prog.isPrebuilt || prog.authorUserId.isBlank() || prog.authorName.equals("duda.uz", ignoreCase = true) || prog.authorName.equals("NeverPaidHealth", ignoreCase = true)
+                "official" -> prog.isPrebuilt || prog.authorUserId.isBlank() || prog.authorName.contains("duda", ignoreCase = true) || prog.authorName.equals("NeverPaidHealth", ignoreCase = true)
                 "mine" -> prog.authorUserId.isNotBlank() && prog.authorUserId == state.currentUserId
-                else -> prog.isPublic && !prog.isPrebuilt
+                else -> prog.isPublic
             }
             val matchesSplit = state.selectedSplitFilter == "all" ||
                 prog.splitType.equals(state.selectedSplitFilter, ignoreCase = true)
@@ -241,24 +238,9 @@ fun ProgramsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "header", contentType = "header") {
-            RoyalHeroCard(
-                modifier = Modifier.padding(bottom = 8.dp),
-                bottomExtraPadding = 20.dp
-            ) {
-                Text(
-                    text = strings.navPrograms,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-0.7).sp,
-                    color = InkWhite
-                )
-            }
-        }
-
         if (activeProgram != null) {
             item(key = "active_program_banner", contentType = "active_program") {
                 ActiveProgramHeroCard(
@@ -405,6 +387,7 @@ fun ProgramsScreen(
                     lang = lang,
                     onOpenDetail = { onAction(ProgramsUiAction.OnOpenProgramDetail(program)) },
                     onActivate = { onAction(ProgramsUiAction.OnActivateProgram(program.id)) },
+                    onToggleLike = { onAction(ProgramsUiAction.OnToggleLikeProgram(program.id)) },
                     onEdit = { onAction(ProgramsUiAction.OnOpenEditor(program)) },
                     onDelete = { onAction(ProgramsUiAction.OnDeleteProgram(program.id)) },
                     onOpenComments = { onAction(ProgramsUiAction.OnOpenComments(program.id)) },
@@ -699,6 +682,7 @@ private fun ProgramCard(
     lang: String,
     onOpenDetail: () -> Unit,
     onActivate: () -> Unit,
+    onToggleLike: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onOpenComments: () -> Unit,
@@ -832,6 +816,11 @@ private fun ProgramCard(
                 )
             }
             GymOutlineButton(
+                text = "${if (program.isLiked) "♥" else "♡"} ${program.likesCount}",
+                textColor = if (program.isLiked) AccentLime else TextSecondary,
+                onClick = onToggleLike
+            )
+            GymOutlineButton(
                 text = "${if (lang == "en") "Comments" else if (lang == "uz") "Izohlar" else "Комментарии"} · ${program.commentsCount}",
                 onClick = onOpenComments
             )
@@ -847,16 +836,19 @@ private fun ProgramDetailBottomSheet(
     lang: String,
     onActivate: () -> Unit,
     onDeactivate: () -> Unit,
+    onToggleLike: () -> Unit,
     onStartDay: (ProgramDay) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onOpenComments: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalDudaStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sortedDays = remember(program.days) { program.days.sortedBy { it.dayNumber } }
-    var selectedDayNumber by remember(program.id) {
-        mutableIntStateOf(sortedDays.firstOrNull()?.dayNumber ?: 1)
+    var selectedDayFilter by remember(program.id) { mutableStateOf<Int?>(null) }
+    val visibleDays = remember(sortedDays, selectedDayFilter) {
+        if (selectedDayFilter == null) sortedDays else sortedDays.filter { it.dayNumber == selectedDayFilter }
     }
 
     ModalBottomSheet(
@@ -942,6 +934,11 @@ private fun ProgramDetailBottomSheet(
                             )
                         }
                         GymOutlineButton(
+                            text = "${if (program.isLiked) "♥" else "♡"} ${program.likesCount}",
+                            textColor = if (program.isLiked) AccentLime else TextSecondary,
+                            onClick = onToggleLike
+                        )
+                        GymOutlineButton(
                             text = "${if (lang == "en") "Discussion" else if (lang == "uz") "Muhokama" else "Обсуждение"} · ${program.commentsCount}",
                             onClick = onOpenComments
                         )
@@ -952,11 +949,20 @@ private fun ProgramDetailBottomSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            item(key = "tab_all_days") {
+                                GymPillTab(
+                                    text = strings.programsFilterAll,
+                                    selected = selectedDayFilter == null,
+                                    onClick = { selectedDayFilter = null }
+                                )
+                            }
                             itemsIndexed(sortedDays, key = { idx, d -> "tab_${idx}_${d.dayNumber}" }) { _, d ->
                                 GymPillTab(
                                     text = "${if (lang == "en") "Day" else if (lang == "uz") "Kun" else "День"} ${d.dayNumber}",
-                                    selected = selectedDayNumber == d.dayNumber,
-                                    onClick = { selectedDayNumber = d.dayNumber }
+                                    selected = selectedDayFilter == d.dayNumber,
+                                    onClick = {
+                                        selectedDayFilter = if (selectedDayFilter == d.dayNumber) null else d.dayNumber
+                                    }
                                 )
                             }
                         }
@@ -964,8 +970,8 @@ private fun ProgramDetailBottomSheet(
                 }
             }
 
-            itemsIndexed(sortedDays, key = { idx, day -> "card_${idx}_${day.dayNumber}" }) { _, day ->
-                val isHighlighted = day.dayNumber == selectedDayNumber
+            itemsIndexed(visibleDays, key = { idx, day -> "card_${idx}_${day.dayNumber}" }) { _, day ->
+                val isHighlighted = selectedDayFilter == day.dayNumber
                 GymCard(
                     backgroundColor = GymWell,
                     borderColor = if (isHighlighted) BorderHighlight else Color.Transparent
@@ -1162,9 +1168,9 @@ private fun ProgramEditorBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember { mutableStateOf(existingProgram?.title ?: "") }
     var description by remember { mutableStateOf(existingProgram?.description ?: "") }
-    val splitType by remember { mutableStateOf(existingProgram?.splitType ?: "ppl") }
-    val difficulty by remember { mutableStateOf(existingProgram?.difficulty ?: "intermediate") }
-    var isPublic by remember { mutableStateOf(existingProgram?.isPublic ?: true) }
+    var splitType by remember { mutableStateOf(existingProgram?.splitType ?: "ppl") }
+    var difficulty by remember { mutableStateOf(existingProgram?.difficulty ?: "intermediate") }
+    var isPublic by remember { mutableStateOf(existingProgram?.isPublic ?: false) }
     val days = remember {
         mutableStateListOf<ProgramDay>().apply {
             if (existingProgram != null && existingProgram.days.isNotEmpty()) {
@@ -1300,6 +1306,57 @@ private fun ProgramEditorBottomSheet(
                     minLines = 2
                 )
 
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = when (lang) { "uz" -> "Split turi"; "en" -> "Split type"; else -> "Тип сплита" },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "ppl" to "PPL",
+                            "upper_lower" to "Upper / Lower",
+                            "full_body" to "Full Body",
+                            "custom" to when (lang) { "uz" -> "Shaxsiy"; "en" -> "Custom"; else -> "Авторский" }
+                        ).forEach { (k, label) ->
+                            GymPillTab(
+                                text = label,
+                                selected = splitType == k,
+                                onClick = { splitType = k }
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = when (lang) { "uz" -> "Daraja"; "en" -> "Level"; else -> "Уровень" },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "beginner" to formatLevelLabel("beginner", lang),
+                            "intermediate" to formatLevelLabel("intermediate", lang),
+                            "advanced" to formatLevelLabel("advanced", lang)
+                        ).forEach { (k, label) ->
+                            GymPillTab(
+                                text = label,
+                                selected = difficulty == k,
+                                onClick = { difficulty = k }
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1387,6 +1444,31 @@ private fun ProgramEditorBottomSheet(
                             },
                             placeholder = "Push Hypertrophy"
                         )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DarkSurfaceHigh)
+                                .clickable {
+                                    days[safeDayIndex] = activeDay.copy(isRestDay = !activeDay.isRestDay)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = activeDay.isRestDay,
+                                onCheckedChange = { rest ->
+                                    days[safeDayIndex] = activeDay.copy(isRestDay = rest)
+                                }
+                            )
+                            Text(
+                                text = LocalDudaStrings.current.programsRestDayLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                        }
 
                         Text(
                             text = when (lang) {
@@ -1663,25 +1745,40 @@ private fun CommentItem(
                 lineHeight = 20.sp,
                 color = TextSoft
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                GymOutlineButton(
-                    text = "${if (lang == "en") "Helpful" else if (lang == "uz") "Foydali" else "Полезно"} · ${comment.upvotes}",
-                    textColor = if (comment.isUpvoted) AccentLime else TextPrimary,
-                    borderColor = if (comment.isUpvoted) BorderHighlight else BorderSubtle,
-                    onClick = onUpvote
+                Text(
+                    text = "${if (comment.isUpvoted) "▲" else "△"} ${comment.upvotes}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (comment.isUpvoted) AccentLime else TextSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onUpvote)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
-                GymOutlineButton(
-                    text = when (lang) { "uz" -> "Javob berish"; "en" -> "Reply"; else -> "Ответить" },
-                    onClick = onReply
+                Text(
+                    text = when (lang) { "uz" -> "Javob"; "en" -> "Reply"; else -> "Ответить" },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onReply)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
                 if (canDelete) {
-                    GymOutlineButton(
+                    Text(
                         text = when (lang) { "uz" -> "O'chirish"; "en" -> "Delete"; else -> "Удалить" },
-                        textColor = CrimsonRed,
-                        onClick = onDelete
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CrimsonRed,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDelete)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
                     )
                 }
             }

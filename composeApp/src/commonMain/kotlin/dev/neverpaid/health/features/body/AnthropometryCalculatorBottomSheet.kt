@@ -53,6 +53,20 @@ import dev.neverpaid.health.core.designsystem.TextSecondary
 import dev.neverpaid.health.core.i18n.LocalDudaStrings
 import dev.neverpaid.health.core.math.AnthropometryEngine
 
+data class AnthropometrySavePayload(
+    val weightKg: Double,
+    val heightCm: Double,
+    val bodyFatPct: Double,
+    val adonisRatio: Double,
+    val neckCm: Double?,
+    val waistCm: Double?,
+    val hipCm: Double?,
+    val shouldersCm: Double?,
+    val wristCm: Double?,
+    val ankleCm: Double?,
+    val chestCm: Double?
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnthropometryCalculatorBottomSheet(
@@ -60,60 +74,67 @@ fun AnthropometryCalculatorBottomSheet(
     currentHeightCm: Double,
     currentWeightKg: Double,
     onDismiss: () -> Unit,
-    onSaveMetrics: (bodyFatPct: Double, adonisRatio: Double) -> Unit
+    onSaveMetrics: (AnthropometrySavePayload) -> Unit
 ) {
     if (!isOpen) return
 
     val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var isMale by remember { mutableStateOf(true) }
-    var heightCmText by remember(currentHeightCm) { mutableStateOf(if (currentHeightCm > 0) currentHeightCm.toInt().toString() else "180") }
-    var weightKgText by remember(currentWeightKg) { mutableStateOf(if (currentWeightKg > 0) currentWeightKg.toInt().toString() else "80") }
-    var neckCmText by remember { mutableStateOf("40") }
-    var waistCmText by remember { mutableStateOf("82") }
-    var hipCmText by remember { mutableStateOf("96") }
-    var shoulderCmText by remember { mutableStateOf("125") }
-    var wristCmText by remember { mutableStateOf("18") }
-    var ankleCmText by remember { mutableStateOf("22") }
+    var heightCmText by remember(currentHeightCm) { mutableStateOf(if (currentHeightCm > 0) currentHeightCm.toInt().toString() else "") }
+    var weightKgText by remember(currentWeightKg) { mutableStateOf(if (currentWeightKg > 0) currentWeightKg.toInt().toString() else "") }
+    var neckCmText by remember { mutableStateOf("") }
+    var waistCmText by remember { mutableStateOf("") }
+    var hipCmText by remember { mutableStateOf("") }
+    var shoulderCmText by remember { mutableStateOf("") }
+    var wristCmText by remember { mutableStateOf("") }
+    var ankleCmText by remember { mutableStateOf("") }
 
-    val height = heightCmText.toDoubleOrNull() ?: 180.0
-    val weight = weightKgText.toDoubleOrNull() ?: 80.0
-    val neck = neckCmText.toDoubleOrNull() ?: 40.0
-    val waist = waistCmText.toDoubleOrNull() ?: 82.0
-    val hip = hipCmText.toDoubleOrNull() ?: 96.0
-    val shoulder = shoulderCmText.toDoubleOrNull() ?: 125.0
-    val wrist = wristCmText.toDoubleOrNull() ?: 18.0
-    val ankle = ankleCmText.toDoubleOrNull() ?: 22.0
+    val height = heightCmText.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val weight = weightKgText.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val neck = neckCmText.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val waist = waistCmText.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val hip = hipCmText.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val shoulder = shoulderCmText.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val wrist = wristCmText.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val ankle = ankleCmText.replace(',', '.').toDoubleOrNull() ?: 0.0
 
     val navyBf = remember(isMale, height, neck, waist, hip, weight) {
-        AnthropometryEngine.calculateNavyBodyFat(
-            isMale = isMale,
-            heightCm = height,
-            neckCm = neck,
-            waistCm = waist,
-            hipCm = hip,
-            weightKg = weight
-        )
+        if (height > 0.0 && neck > 0.0 && waist > 0.0 && weight > 0.0 && (isMale || hip > 0.0)) {
+            AnthropometryEngine.calculateNavyBodyFat(
+                isMale = isMale,
+                heightCm = height,
+                neckCm = neck,
+                waistCm = waist,
+                hipCm = hip,
+                weightKg = weight
+            )
+        } else null
     }
 
     val adonis = remember(height, waist, shoulder) {
-        AnthropometryEngine.calculateAdonisIndex(
-            heightCm = height,
-            waistCm = waist,
-            shouldersCm = shoulder,
-            chestCm = waist * 1.33
-        )
+        if (height > 0.0 && waist > 0.0 && shoulder > 0.0) {
+            AnthropometryEngine.calculateAdonisIndex(
+                heightCm = height,
+                waistCm = waist,
+                shouldersCm = shoulder,
+                chestCm = waist * 1.33
+            )
+        } else null
     }
 
-    val naturalLimit = remember(height, wrist, ankle, weight) {
-        AnthropometryEngine.calculateMaxMuscularPotential(
-            heightCm = height,
-            wristCm = wrist,
-            ankleCm = ankle,
-            currentWeightKg = weight,
-            currentBodyFatPct = navyBf?.bodyFatPercentage ?: 15.0
-        )
+    val naturalLimit = remember(height, wrist, ankle, weight, navyBf) {
+        if (height > 0.0 && wrist > 0.0 && ankle > 0.0) {
+            AnthropometryEngine.calculateMaxMuscularPotential(
+                heightCm = height,
+                wristCm = wrist,
+                ankleCm = ankle,
+                currentWeightKg = weight.takeIf { it > 0.0 } ?: 75.0,
+                currentBodyFatPct = navyBf?.bodyFatPercentage ?: 15.0
+            )
+        } else null
     }
 
     ModalBottomSheet(
@@ -157,14 +178,14 @@ fun AnthropometryCalculatorBottomSheet(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Антропометрия",
+                            text = strings.navyBodyFatTitle,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.4).sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "US Navy BF% · Индекс Адониса",
+                            text = "US Navy BF% · ${strings.adonisIndexTitle}",
                             fontSize = 12.sp,
                             color = TextSecondary
                         )
@@ -189,13 +210,13 @@ fun AnthropometryCalculatorBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         GymPillTab(
-                            text = "Мужчина",
+                            text = when (lang) { "uz" -> "Erkak"; "en" -> "Male"; else -> "Мужчина" },
                             selected = isMale,
                             onClick = { isMale = true },
                             modifier = Modifier.weight(1f)
                         )
                         GymPillTab(
-                            text = "Женщина",
+                            text = when (lang) { "uz" -> "Ayol"; "en" -> "Female"; else -> "Женщина" },
                             selected = !isMale,
                             onClick = { isMale = false },
                             modifier = Modifier.weight(1f)
@@ -218,20 +239,20 @@ fun AnthropometryCalculatorBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Жир (US Navy)",
+                                text = strings.calculatedBodyFat,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextSecondary
                             )
                             Text(
-                                text = "${(((navyBf?.bodyFatPercentage ?: 15.0) * 10).toInt() / 10.0)}%",
+                                text = navyBf?.let { "${((it.bodyFatPercentage * 10).toInt() / 10.0)}%" } ?: "—",
                                 fontSize = 28.sp,
                                 fontWeight = FontWeight.Black,
-                                color = AccentLime,
+                                color = if (navyBf != null) AccentLime else TextMuted,
                                 style = TextStyle(fontFeatureSettings = "tnum")
                             )
                             Text(
-                                text = "Сухая: ${navyBf?.leanMassKg?.toInt() ?: 0} кг",
+                                text = navyBf?.let { "${strings.leanMass}: ${it.leanMassKg.toInt()} ${strings.unitKg}" } ?: "—",
                                 fontSize = 12.sp,
                                 color = TextMuted,
                                 style = TextStyle(fontFeatureSettings = "tnum")
@@ -247,20 +268,20 @@ fun AnthropometryCalculatorBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Индекс Адониса",
+                                text = strings.adonisIndexTitle,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextSecondary
                             )
                             Text(
-                                text = "${((adonis.shoulderToWaistRatio * 100).toInt() / 100.0)}",
+                                text = adonis?.let { "${((it.shoulderToWaistRatio * 100).toInt() / 100.0)}" } ?: "—",
                                 fontSize = 28.sp,
                                 fontWeight = FontWeight.Black,
-                                color = AmberWarm,
+                                color = if (adonis != null) AmberWarm else TextMuted,
                                 style = TextStyle(fontFeatureSettings = "tnum")
                             )
                             Text(
-                                text = "Цель: 1.618",
+                                text = strings.goldenRatioTarget,
                                 fontSize = 12.sp,
                                 color = TextMuted,
                                 style = TextStyle(fontFeatureSettings = "tnum")
@@ -270,47 +291,49 @@ fun AnthropometryCalculatorBottomSheet(
                 }
 
                 // Casey Butt Natural Muscular Limit
-                item(key = "natural_limit") {
-                    GymInnerWell {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Натуральный потенциал (10% жира)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextSecondary
-                            )
-                            Text(
-                                text = "до ${naturalLimit.maxWeightAt10PercentFatKg.toInt()} кг",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Black,
-                                color = AccentLime,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            LimitStatPill(
-                                label = "Бицепс",
-                                value = "${naturalLimit.maxBicepsCm.toInt()} см",
-                                modifier = Modifier.weight(1f)
-                            )
-                            LimitStatPill(
-                                label = "Грудь",
-                                value = "${naturalLimit.maxChestCm.toInt()} см",
-                                modifier = Modifier.weight(1f)
-                            )
-                            LimitStatPill(
-                                label = "Бедро",
-                                value = "${naturalLimit.maxThighCm.toInt()} см",
-                                modifier = Modifier.weight(1f)
-                            )
+                if (naturalLimit != null) {
+                    item(key = "natural_limit") {
+                        GymInnerWell {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = strings.naturalPotentialTitle,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextSecondary
+                                )
+                                Text(
+                                    text = "≤ ${naturalLimit.maxWeightAt10PercentFatKg.toInt()} ${strings.unitKg}",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = AccentLime,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LimitStatPill(
+                                    label = strings.muscleBiceps,
+                                    value = "${naturalLimit.maxBicepsCm.toInt()} ${strings.unitCm}",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                LimitStatPill(
+                                    label = strings.muscleChest,
+                                    value = "${naturalLimit.maxChestCm.toInt()} ${strings.unitCm}",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                LimitStatPill(
+                                    label = strings.muscleQuads,
+                                    value = "${naturalLimit.maxThighCm.toInt()} ${strings.unitCm}",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -322,17 +345,19 @@ fun AnthropometryCalculatorBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GymLabeledField(
-                            label = "Рост, см",
+                            label = "${strings.bodyHeight}, ${strings.unitCm}",
                             value = heightCmText,
-                            onValueChange = { heightCmText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { heightCmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "178",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                         GymLabeledField(
-                            label = "Вес, кг",
+                            label = strings.workoutColWeightKg,
                             value = weightKgText,
-                            onValueChange = { weightKgText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { weightKgText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "78",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -345,17 +370,19 @@ fun AnthropometryCalculatorBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GymLabeledField(
-                            label = "Шея, см",
+                            label = "${strings.neckCircumference}, ${strings.unitCm}",
                             value = neckCmText,
-                            onValueChange = { neckCmText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { neckCmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "39",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                         GymLabeledField(
-                            label = "Талия, см",
+                            label = "${strings.waistCircumference}, ${strings.unitCm}",
                             value = waistCmText,
-                            onValueChange = { waistCmText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { waistCmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "82",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -368,17 +395,19 @@ fun AnthropometryCalculatorBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GymLabeledField(
-                            label = "Плечи, см",
+                            label = "${when (lang) { "uz" -> "Yelka"; "en" -> "Shoulders"; else -> "Плечи" }}, ${strings.unitCm}",
                             value = shoulderCmText,
-                            onValueChange = { shoulderCmText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { shoulderCmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "122",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                         GymLabeledField(
-                            label = "Бёдра, см",
+                            label = "${strings.hipCircumference}, ${strings.unitCm}",
                             value = hipCmText,
-                            onValueChange = { hipCmText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { hipCmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "96",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -391,17 +420,19 @@ fun AnthropometryCalculatorBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         GymLabeledField(
-                            label = "Запястье, см",
+                            label = "${strings.wristCircumference}, ${strings.unitCm}",
                             value = wristCmText,
-                            onValueChange = { wristCmText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { wristCmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "17.5",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                         GymLabeledField(
-                            label = "Щиколотка, см",
+                            label = "${strings.ankleCircumference}, ${strings.unitCm}",
                             value = ankleCmText,
-                            onValueChange = { ankleCmText = it },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            onValueChange = { ankleCmText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                            placeholder = "22",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -409,9 +440,24 @@ fun AnthropometryCalculatorBottomSheet(
             }
 
             GymPrimaryButton(
-                text = "Сохранить антропометрию",
+                text = strings.save,
+                enabled = weight > 0.0,
                 onClick = {
-                    onSaveMetrics(navyBf?.bodyFatPercentage ?: 15.0, adonis.shoulderToWaistRatio)
+                    onSaveMetrics(
+                        AnthropometrySavePayload(
+                            weightKg = weight,
+                            heightCm = height,
+                            bodyFatPct = navyBf?.bodyFatPercentage ?: 0.0,
+                            adonisRatio = adonis?.shoulderToWaistRatio ?: 0.0,
+                            neckCm = neck.takeIf { it > 0.0 },
+                            waistCm = waist.takeIf { it > 0.0 },
+                            hipCm = hip.takeIf { it > 0.0 },
+                            shouldersCm = shoulder.takeIf { it > 0.0 },
+                            wristCm = wrist.takeIf { it > 0.0 },
+                            ankleCm = ankle.takeIf { it > 0.0 },
+                            chestCm = null
+                        )
+                    )
                     onDismiss()
                 },
                 fillWidth = true

@@ -911,8 +911,10 @@ actual object PlatformBridge {
 
         vibrateAlarmAlert(durationSeconds = safeSec)
 
-        // In silent / vibrate ringer mode, rely on the long pocket vibration (except explicit 3s sound preview tap)
-        val shouldPlayAudio = isRingerNormal(ctx) || safeSec <= 3
+        // Respect both app sound preferences and hardware silent/vibrate ringer mode (including preset previews)
+        val prefs = DudaLocalStorage.getUserPreferences()
+        val focusSoundEnabled = DudaLocalStorage.getFocusTimerState().soundEnabled
+        val shouldPlayAudio = prefs.soundAlertsEnabled && focusSoundEnabled && isRingerNormal(ctx)
         if (!shouldPlayAudio) return
 
         Thread {
@@ -1520,4 +1522,12 @@ actual fun rememberImagePickerLauncher(
     return remember(launcher) {
         { launcher.launch("image/*") }
     }
+}
+
+@Composable
+actual fun PlatformBackHandler(
+    enabled: Boolean,
+    onBack: () -> Unit
+) {
+    androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
 }

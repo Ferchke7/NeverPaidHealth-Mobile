@@ -143,6 +143,7 @@ data class ReadinessAssessment(
 // 3. ATHLETE HABITS & STREAK TRACKING
 // ============================================================================
 
+@Serializable
 enum class HabitCategory {
     NUTRITION,
     TRAINING,
@@ -151,6 +152,7 @@ enum class HabitCategory {
     MINDSET
 }
 
+@Serializable
 enum class HabitFrequency {
     DAILY,
     WEEKDAYS,
@@ -246,6 +248,7 @@ data class AthleteHabit(
 // 4. INTERMITTENT FASTING TRACKER
 // ============================================================================
 
+@Serializable
 enum class FastingProtocol(val fastHours: Int, val eatingHours: Int, val title: String) {
     LEAN_GAINS_16_8(16, 8, "16:8 LeanGains"),
     WARRIOR_18_6(18, 6, "18:6 Warrior"),

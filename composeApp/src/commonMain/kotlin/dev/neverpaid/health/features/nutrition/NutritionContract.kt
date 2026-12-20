@@ -11,11 +11,11 @@ data class NutritionUiState(
     val meals: List<MealLog> = emptyList(),
     val totalCalories: Int = 0,
     val targetCalories: Int = 2500,
-    val totalProtein: Int = 0,
+    val totalProtein: Double = 0.0,
     val targetProtein: Int = 180,
-    val totalFats: Int = 0,
+    val totalFats: Double = 0.0,
     val targetFats: Int = 75,
-    val totalCarbs: Int = 0,
+    val totalCarbs: Double = 0.0,
     val targetCarbs: Int = 260,
     val waterMl: Int = 0,
     val targetWaterMl: Int = 2500,
@@ -27,8 +27,9 @@ data class NutritionUiState(
     val isAiAnalyzing: Boolean = false,
     val aiAnalysisPreview: MealAnalysisResult? = null,
 
-    // Manual Add Meal Sheet
+    // Manual Add / Edit Meal Sheet
     val isAddMealSheetOpen: Boolean = false,
+    val editingMealId: String? = null,
     val newMealType: String = "lunch",
     val newMealName: String = "",
     val newMealCalories: String = "",
@@ -53,6 +54,16 @@ sealed interface NutritionUiAction : UiAction {
     data object OnDismissAiPreview : NutritionUiAction
     data object OnOpenAddMealSheet : NutritionUiAction
     data object OnCloseAddMealSheet : NutritionUiAction
+    data class OnStartEditMeal(val meal: MealLog) : NutritionUiAction
+    data object OnCancelEditMeal : NutritionUiAction
+    data class OnRepeatMeal(val meal: MealLog) : NutritionUiAction
+    data class OnLogCatalogFood(
+        val name: String,
+        val calories: Double,
+        val protein: Double,
+        val carbs: Double,
+        val fats: Double
+    ) : NutritionUiAction
     data class OnMealTypeChanged(val type: String) : NutritionUiAction
     data class OnMealNameChanged(val name: String) : NutritionUiAction
     data class OnMealCaloriesChanged(val calories: String) : NutritionUiAction

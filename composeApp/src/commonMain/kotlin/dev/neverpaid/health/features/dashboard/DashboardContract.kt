@@ -43,6 +43,7 @@ sealed interface DashboardUiAction : UiAction {
     data class OnSelectProgramDayTab(val dayNumber: Int) : DashboardUiAction
     data class OnStartProgramDayClick(val day: ProgramDay) : DashboardUiAction
     data object OnSkipRestDayClick : DashboardUiAction
+    data object OnDeactivateProgramClick : DashboardUiAction
     data class OnOpenRoutineEditor(val routine: Routine? = null) : DashboardUiAction
     data object OnCloseRoutineEditor : DashboardUiAction
     data class OnEditorTitleChanged(val title: String) : DashboardUiAction

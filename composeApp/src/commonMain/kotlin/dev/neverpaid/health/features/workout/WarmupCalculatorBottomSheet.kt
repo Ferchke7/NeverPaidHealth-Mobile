@@ -131,7 +131,7 @@ fun WarmupCalculatorBottomSheet(
                     )
                     Column {
                         Text(
-                            text = strings.plateCalculatorTitle,
+                            text = strings.warmupProtocolsTitle,
                             fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.4).sp,
@@ -206,11 +206,7 @@ fun WarmupCalculatorBottomSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Protocol Selector (flat pill tabs, zero hairline borders)
-            val lang = when (strings.navWorkouts) {
-                "Mashg'ulotlar" -> "uz"
-                "Workouts" -> "en"
-                else -> "ru"
-            }
+            val lang = strings.languageCode
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -308,7 +304,7 @@ fun WarmupCalculatorBottomSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             GymPrimaryButton(
-                text = "${strings.workoutAddSet} (${calculatedWarmupSets.size})",
+                text = "${strings.workoutApplyWarmupBtn} (${calculatedWarmupSets.size})",
                 onClick = {
                     val sets = calculatedWarmupSets.map { it.weightKg to it.reps }
                     onApplyWarmupSets(sets)

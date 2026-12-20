@@ -33,6 +33,8 @@ sealed interface WorkoutUiAction : UiAction {
     data class OnUpdateWorkoutNotes(val notes: String) : WorkoutUiAction
     data class OnUpdateWeight(val exerciseId: String, val setId: String, val weight: Double) : WorkoutUiAction
     data class OnUpdateReps(val exerciseId: String, val setId: String, val reps: Int) : WorkoutUiAction
+    data class OnUpdateDurationSeconds(val exerciseId: String, val setId: String, val seconds: Int) : WorkoutUiAction
+    data class OnApplyWarmupSets(val exerciseId: String, val warmupSets: List<Pair<Double, Int>>) : WorkoutUiAction
     data class OnApplyPreviousSet(val exerciseId: String, val setId: String) : WorkoutUiAction
     data class OnApplySetValues(val exerciseId: String, val setId: String, val weightKg: Double, val reps: Int) : WorkoutUiAction
     data class OnOpenSetHistorySheet(val exerciseId: String, val exerciseName: String, val setNumber: Int, val setId: String) : WorkoutUiAction

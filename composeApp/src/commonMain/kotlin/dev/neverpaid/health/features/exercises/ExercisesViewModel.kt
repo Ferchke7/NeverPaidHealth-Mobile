@@ -1,6 +1,8 @@
 package dev.neverpaid.health.features.exercises
 
+import dev.neverpaid.health.core.math.SimpleWorkoutMath
 import dev.neverpaid.health.core.mvi.BaseViewModel
+import dev.neverpaid.health.core.platform.PlatformBridge
 import dev.neverpaid.health.domain.model.Exercise
 import dev.neverpaid.health.domain.model.SaveExerciseRequestDto
 import dev.neverpaid.health.domain.model.WorkoutExercise
@@ -95,20 +97,25 @@ class ExercisesViewModel(
                 sendEffect(ExercisesUiEffect.ShowToast(err.message ?: "Ошибка сохранения упражнения"))
             }
         ) {
+            val instructionStr = request.instructions.joinToString("\n")
             if (editingId != null) {
                 repository.updateCustomExercise(
                     exerciseId = editingId,
                     name = request.name,
                     primaryMuscleGroup = request.primaryMuscleGroup,
                     equipment = request.equipment,
-                    measurementType = request.measurementType
+                    measurementType = request.measurementType,
+                    category = request.category,
+                    instructions = instructionStr
                 )
             } else {
                 repository.createCustomExercise(
                     name = request.name,
                     primaryMuscleGroup = request.primaryMuscleGroup,
                     equipment = request.equipment,
-                    measurementType = request.measurementType
+                    measurementType = request.measurementType,
+                    category = request.category,
+                    instructions = instructionStr
                 )
             }
             updateState { copy(isEditorOpen = false, editingExercise = null) }
@@ -137,22 +144,29 @@ class ExercisesViewModel(
             }
         ) {
             val active = repository.getActiveWorkout().first()
+            val isDur = SimpleWorkoutMath.isDurationOnlyExercise(exercise.name, exercise.measurementType)
             val newEx = WorkoutExercise(
-                instanceId = "we-${exercise.id}",
+                instanceId = PlatformBridge.generateUuid(),
                 exerciseId = exercise.id,
                 exerciseName = exercise.name,
                 measurementType = exercise.measurementType,
                 primaryMuscleGroup = exercise.effectiveMuscle,
                 equipment = exercise.equipment,
                 sets = listOf(
-                    WorkoutSet(id = "set-1", setNumber = 1, weightKg = 0.0, reps = 10)
+                    WorkoutSet(
+                        id = PlatformBridge.generateUuid(),
+                        setNumber = 1,
+                        weightKg = 0.0,
+                        reps = if (isDur) 60 else 10,
+                        durationSeconds = if (isDur) 60 else null
+                    )
                 )
             )
             if (active != null) {
                 repository.updateActiveWorkout(active.copy(exercises = active.exercises + newEx))
             } else {
                 repository.startWorkoutWithExercises(
-                    title = "Тренировка: ${exercise.name}",
+                    title = exercise.name,
                     exercises = listOf(newEx)
                 )
             }

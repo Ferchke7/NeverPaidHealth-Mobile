@@ -1,7 +1,9 @@
 package dev.neverpaid.health.features.history
 
+import dev.neverpaid.health.core.math.SetHistoryCalculator
 import dev.neverpaid.health.core.mvi.BaseViewModel
 import dev.neverpaid.health.core.platform.PlatformBridge
+import dev.neverpaid.health.data.catalog.StandardExerciseCatalog
 import dev.neverpaid.health.domain.model.Workout
 import dev.neverpaid.health.domain.repository.NeverPaidRepository
 import kotlinx.coroutines.flow.collectLatest
@@ -80,9 +82,29 @@ class HistoryViewModel(
             }
         ) {
             val resetExercises = workout.exercises.map { ex ->
+                val targetKey = SetHistoryCalculator.canonicalExerciseKey(ex.exerciseName)
+                val catMatch = StandardExerciseCatalog.exercises.find {
+                    it.id == ex.exerciseId ||
+                        SetHistoryCalculator.canonicalExerciseKey(it.name) == targetKey
+                }
+                val resolvedMeasurement = ex.measurementType.ifBlank {
+                    ex.exercise.measurementType.ifBlank { catMatch?.measurementType ?: "weight_reps" }
+                }
+                val resolvedEquipment = ex.equipment.ifBlank {
+                    ex.exercise.equipment.ifBlank { catMatch?.equipment ?: "" }
+                }
+                val resolvedMuscle = ex.primaryMuscleGroup.ifBlank {
+                    ex.exercise.primaryMuscleGroup.ifBlank { catMatch?.primaryMuscleGroup ?: "" }
+                }
                 ex.copy(
-                    sets = ex.sets.map { s ->
+                    instanceId = PlatformBridge.generateUuid(),
+                    measurementType = resolvedMeasurement,
+                    equipment = resolvedEquipment,
+                    primaryMuscleGroup = resolvedMuscle,
+                    sets = ex.sets.mapIndexed { idx, s ->
                         s.copy(
+                            id = PlatformBridge.generateUuid(),
+                            setNumber = idx + 1,
                             isCompleted = false,
                             previousWeightKg = s.weightKg,
                             previousReps = s.reps

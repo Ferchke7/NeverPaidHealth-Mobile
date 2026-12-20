@@ -137,7 +137,9 @@ fun BodyScreen(
     var dietMode by rememberSaveable { mutableStateOf(DietMode.MAINTAIN) }
 
     // Inline Add Measurement fields
-    var weightInput by remember(state.latestWeightKg) { mutableStateOf(formatOneDecimal(state.latestWeightKg)) }
+    var weightInput by remember(state.latestWeightKg) {
+        mutableStateOf(if (state.latestWeightKg > 0.0) formatOneDecimal(state.latestWeightKg) else "")
+    }
     var waistInput by remember { mutableStateOf("") }
     var chestInput by remember { mutableStateOf("") }
     var bicepsInput by remember { mutableStateOf("") }
@@ -145,17 +147,21 @@ fun BodyScreen(
     var notesInput by remember { mutableStateOf("") }
 
     // Inline Calculator fields
-    var calcHeightInput by remember(state.heightCm) { mutableStateOf(state.heightCm.roundToInt().toString()) }
-    var calcWeightInput by remember(state.latestWeightKg) { mutableStateOf(formatOneDecimal(state.latestWeightKg)) }
-    var calcAgeInput by remember(state.age) { mutableStateOf(state.age.toString()) }
+    var calcHeightInput by remember(state.heightCm) {
+        mutableStateOf(if (state.heightCm > 0.0) state.heightCm.roundToInt().toString() else "")
+    }
+    var calcWeightInput by remember(state.latestWeightKg) {
+        mutableStateOf(if (state.latestWeightKg > 0.0) formatOneDecimal(state.latestWeightKg) else "")
+    }
+    var calcAgeInput by remember(state.age) {
+        mutableStateOf(if (state.age > 0) state.age.toString() else "")
+    }
     var calcGender by remember(state.gender) { mutableStateOf(state.gender) }
     var calcActivity by remember(state.activityMultiplier) { mutableStateOf(state.activityMultiplier) }
 
     // Inline Target weight field
-    var targetWeightInput by remember(state.targetWeightKg, state.latestWeightKg) {
-        mutableStateOf(
-            state.targetWeightKg?.let { formatOneDecimal(it) } ?: formatOneDecimal(state.latestWeightKg)
-        )
+    var targetWeightInput by remember(state.targetWeightKg) {
+        mutableStateOf(state.targetWeightKg?.takeIf { it > 0.0 }?.let { formatOneDecimal(it) } ?: "")
     }
 
     if (isAnthropometrySheetOpen) {
@@ -164,16 +170,24 @@ fun BodyScreen(
             currentHeightCm = state.heightCm,
             currentWeightKg = state.latestWeightKg,
             onDismiss = { isAnthropometrySheetOpen = false },
-            onSaveMetrics = { bf, adonis ->
+            onSaveMetrics = { payload ->
+                val adonisNote = if (payload.adonisRatio > 0.0) {
+                    "Adonis Index: ${((payload.adonisRatio * 100).toInt() / 100.0)}"
+                } else ""
                 onAction(
                     BodyUiAction.OnSaveFullMeasurement(
-                        weightKg = state.latestWeightKg,
-                        heightCm = state.heightCm,
-                        bodyFatPct = bf,
-                        waistCm = null,
-                        chestCm = null,
+                        weightKg = payload.weightKg,
+                        heightCm = payload.heightCm,
+                        bodyFatPct = payload.bodyFatPct.takeIf { it > 0.0 },
+                        waistCm = payload.waistCm,
+                        chestCm = payload.chestCm,
                         bicepsCm = null,
-                        notes = "Adonis Index: ${((adonis * 100).toInt() / 100.0)}"
+                        notes = adonisNote,
+                        neckCm = payload.neckCm,
+                        hipCm = payload.hipCm,
+                        shouldersCm = payload.shouldersCm,
+                        wristCm = payload.wristCm,
+                        ankleCm = payload.ankleCm
                     )
                 )
                 isAnthropometrySheetOpen = false
@@ -215,18 +229,11 @@ fun BodyScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 8.dp,
+                top = 10.dp,
                 bottom = 110.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "header", contentType = "header") {
-                GymPageHeader(
-                    title = strings.bodyTitle,
-                    subtitle = strings.bodySubtitle
-                )
-            }
-
             if (state.isLoading && state.measurements.isEmpty()) {
                 item(key = "loading_card", contentType = "loading") {
                     GymLoadingCard(
@@ -235,129 +242,138 @@ fun BodyScreen(
                     )
                 }
             } else {
-                // Hero Card: Royal Violet Current Weight + Delta Pill + Target Progress (Figma Screen 09)
+                // Clean Current Weight Card OR Empty State Card
                 item(key = "weight_hero_card", contentType = "hero") {
-                    val weightDelta = state.latestWeightKg - state.startWeightKg
-                    val deltaSign = if (weightDelta > 0.0) "+" else ""
-                    val deltaText = "$deltaSign${formatOneDecimal(weightDelta)} ${strings.unitKg}"
-
-                    RoyalHeroCard(bottomExtraPadding = 22.dp) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = strings.bodyCurrentWeight,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = HeroMuted
-                                )
-                                Row(verticalAlignment = Alignment.Bottom) {
-                                    Text(
-                                        text = formatOneDecimal(state.latestWeightKg),
-                                        fontSize = 44.sp,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = (-1.2).sp,
-                                        color = InkWhite,
-                                        style = TextStyle(fontFeatureSettings = "tnum")
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = strings.unitKg,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = HeroMuted,
-                                        modifier = Modifier.padding(bottom = 6.dp)
-                                    )
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(InkWhite.copy(alpha = 0.18f))
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = deltaText,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = InkWhite,
-                                    style = TextStyle(fontFeatureSettings = "tnum")
-                                )
-                            }
+                    if (state.measurements.isEmpty() && state.latestWeightKg <= 0.0) {
+                        GymCard {
+                            Text(
+                                text = strings.bodyEmptyTitle,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = strings.bodyEmptyDesc,
+                                fontSize = 14.sp,
+                                color = TextSecondary
+                            )
+                            GymPrimaryButton(
+                                text = strings.bodyLogWeightBtn,
+                                onClick = { onAction(BodyUiAction.OnOpenAddDialog) },
+                                fillWidth = true
+                            )
                         }
+                    } else {
+                        val hasStart = state.startWeightKg > 0.0
+                        val weightDelta = if (hasStart) state.latestWeightKg - state.startWeightKg else 0.0
+                        val deltaSign = if (weightDelta > 0.0) "+" else ""
+                        val deltaText = "$deltaSign${formatOneDecimal(weightDelta)} ${strings.unitKg}"
 
-                        val target = state.targetWeightKg
-                        if (target != null && target > 0.0) {
-                            val totalDiff = abs(target - state.startWeightKg).coerceAtLeast(0.5)
-                            val remaining = abs(target - state.latestWeightKg)
-                            val progress = (1.0 - (remaining / totalDiff)).toFloat().coerceIn(0.05f, 1f)
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(InkWhite.copy(alpha = 0.14f))
-                                    .clickable { onAction(BodyUiAction.OnOpenTargetWeightModal) }
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                        GymCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = when (lang) {
-                                            "uz" -> "Maqsad: ${formatOneDecimal(target)} ${strings.unitKg}"
-                                            "en" -> "Target: ${formatOneDecimal(target)} ${strings.unitKg}"
-                                            else -> "Цель: ${formatOneDecimal(target)} ${strings.unitKg}"
-                                        },
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = InkWhite,
-                                        style = TextStyle(fontFeatureSettings = "tnum")
-                                    )
-                                    Text(
-                                        text = when (lang) {
-                                            "uz" -> "O'zgartirish"
-                                            "en" -> "Edit"
-                                            else -> "Изменить"
-                                        },
+                                        text = strings.bodyCurrentWeight,
                                         fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = HeroMuted
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextSecondary
+                                    )
+                                    Row(verticalAlignment = Alignment.Bottom) {
+                                        Text(
+                                            text = formatOneDecimal(state.latestWeightKg),
+                                            fontSize = 42.sp,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = (-1.2).sp,
+                                            color = TextPrimary,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = strings.unitKg,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextSecondary,
+                                            modifier = Modifier.padding(bottom = 6.dp)
+                                        )
+                                    }
+                                }
+
+                                if (hasStart) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(AccentLimeSubtle)
+                                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = deltaText,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = AccentLime,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                    }
+                                }
+                            }
+
+                            val target = state.targetWeightKg
+                            if (target != null && target > 0.0) {
+                                val startRef = state.startWeightKg.takeIf { it > 0.0 } ?: state.latestWeightKg
+                                val totalDiff = abs(target - startRef).coerceAtLeast(0.5)
+                                val remaining = abs(target - state.latestWeightKg)
+                                val progress = (1.0 - (remaining / totalDiff)).toFloat().coerceIn(0.05f, 1f)
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(DarkSurfaceHigh)
+                                        .clickable { onAction(BodyUiAction.OnOpenTargetWeightModal) }
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = when (lang) {
+                                                "uz" -> "Maqsad: ${formatOneDecimal(target)} ${strings.unitKg}"
+                                                "en" -> "Target: ${formatOneDecimal(target)} ${strings.unitKg}"
+                                                else -> "Цель: ${formatOneDecimal(target)} ${strings.unitKg}"
+                                            },
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextPrimary,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                        Text(
+                                            text = strings.commonEdit,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AccentLime
+                                        )
+                                    }
+                                    GymProgressBar(
+                                        progress = progress,
+                                        heightDp = 6,
+                                        color = AccentLime
                                     )
                                 }
-                                GymProgressBar(
-                                    progress = progress,
-                                    heightDp = 6,
-                                    color = InkWhite,
-                                    trackColor = InkWhite.copy(alpha = 0.22f)
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(InkWhite)
-                                    .clickable { onAction(BodyUiAction.OnOpenTargetWeightModal) }
-                                    .padding(vertical = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
+                            } else {
+                                GymOutlineButton(
                                     text = when (lang) {
                                         "uz" -> "Maqsadli vaznni belgilash"
                                         "en" -> "Set target weight"
                                         else -> "Задать целевой вес"
                                     },
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = VioletPrimary
+                                    onClick = { onAction(BodyUiAction.OnOpenTargetWeightModal) },
+                                    fillWidth = true
                                 )
                             }
                         }
@@ -366,9 +382,11 @@ fun BodyScreen(
 
                 // 2-Column Secondary KPI Row: Target & 7-Day SMA
                 item(key = "kpi_secondary_row", contentType = "kpi") {
-                    val sma = state.movingAverage7DayKg ?: state.latestWeightKg
-                    val targetVal = state.targetWeightKg?.let { formatOneDecimal(it) } ?: "—"
-                    val targetUnit = if (state.targetWeightKg != null) strings.unitKg else ""
+                    val sma = state.movingAverage7DayKg
+                    val targetVal = state.targetWeightKg?.takeIf { it > 0.0 }?.let { formatOneDecimal(it) } ?: "—"
+                    val targetUnit = if (state.targetWeightKg != null && state.targetWeightKg > 0.0) strings.unitKg else ""
+                    val smaVal = sma?.takeIf { it > 0.0 }?.let { formatOneDecimal(it) } ?: "—"
+                    val smaUnit = if (sma != null && sma > 0.0) strings.unitKg else ""
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -388,9 +406,9 @@ fun BodyScreen(
                                 .clickable { onAction(BodyUiAction.OnOpenTargetWeightModal) }
                         )
                         GymStatTile(
-                            label = "${strings.bodyMovingAverage} (7д)",
-                            value = formatOneDecimal(sma),
-                            unit = strings.unitKg,
+                            label = strings.bodyMovingAverage,
+                            value = smaVal,
+                            unit = smaUnit,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -569,17 +587,18 @@ fun BodyScreen(
                                 "en" -> "Save measurement"
                                 else -> "Сохранить замер"
                             },
+                            enabled = (weightInput.replace(',', '.').toDoubleOrNull() ?: 0.0) > 0.0,
                             onClick = {
-                                val w = weightInput.toDoubleOrNull() ?: state.latestWeightKg
-                                val h = calcHeightInput.toDoubleOrNull() ?: state.heightCm
+                                val w = weightInput.replace(',', '.').toDoubleOrNull() ?: return@GymPrimaryButton
+                                val h = calcHeightInput.replace(',', '.').toDoubleOrNull() ?: state.heightCm
                                 onAction(
                                     BodyUiAction.OnSaveFullMeasurement(
                                         weightKg = w,
                                         heightCm = h,
-                                        bodyFatPct = bodyFatInput.toDoubleOrNull(),
-                                        waistCm = waistInput.toDoubleOrNull(),
-                                        chestCm = chestInput.toDoubleOrNull(),
-                                        bicepsCm = bicepsInput.toDoubleOrNull(),
+                                        bodyFatPct = bodyFatInput.replace(',', '.').toDoubleOrNull(),
+                                        waistCm = waistInput.replace(',', '.').toDoubleOrNull(),
+                                        chestCm = chestInput.replace(',', '.').toDoubleOrNull(),
+                                        bicepsCm = bicepsInput.replace(',', '.').toDoubleOrNull(),
                                         notes = notesInput.trim()
                                     )
                                 )
@@ -771,22 +790,22 @@ fun BodyScreen(
                         ) {
                             CalcResultTile(
                                 label = strings.bodyBmi,
-                                value = formatOneDecimal(state.bmi),
-                                unit = "кг/м²",
+                                value = if (state.bmi > 0.0) formatOneDecimal(state.bmi) else "—",
+                                unit = "${strings.unitKg}/м²",
                                 valueColor = TextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             CalcResultTile(
                                 label = "BMR",
-                                value = "${state.bmrCalories}",
-                                unit = "ккал",
+                                value = if (state.bmrCalories > 0) "${state.bmrCalories}" else "—",
+                                unit = strings.unitKcal,
                                 valueColor = TextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             CalcResultTile(
                                 label = strings.bodyTdee,
-                                value = "${state.tdeeCalories}",
-                                unit = "ккал",
+                                value = if (state.tdeeCalories > 0) "${state.tdeeCalories}" else "—",
+                                unit = strings.unitKcal,
                                 valueColor = AccentLime,
                                 modifier = Modifier.weight(1f)
                             )
@@ -796,15 +815,18 @@ fun BodyScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            val parsedCalcHeight = calcHeightInput.replace(',', '.').toDoubleOrNull() ?: 0.0
+                            val parsedCalcWeight = calcWeightInput.replace(',', '.').toDoubleOrNull() ?: 0.0
                             GymPrimaryButton(
                                 text = when (lang) { "uz" -> "Hisoblash"; "en" -> "Calculate"; else -> "Рассчитать" },
+                                enabled = parsedCalcHeight > 0.0 && parsedCalcWeight > 0.0,
                                 onClick = {
                                     onAction(
                                         BodyUiAction.OnUpdateBmiParams(
                                             gender = calcGender,
-                                            age = calcAgeInput.toIntOrNull() ?: state.age,
-                                            heightCm = calcHeightInput.toDoubleOrNull() ?: state.heightCm,
-                                            weightKg = calcWeightInput.toDoubleOrNull() ?: state.latestWeightKg,
+                                            age = calcAgeInput.toIntOrNull() ?: state.age.takeIf { it > 0 } ?: 26,
+                                            heightCm = parsedCalcHeight,
+                                            weightKg = parsedCalcWeight,
                                             activityMultiplier = calcActivity
                                         )
                                     )
@@ -848,10 +870,11 @@ fun BodyScreen(
                             )
                         }
 
+                        val baseMaintenanceKcal = state.tdeeCalories.takeIf { it > 0 } ?: state.calorieTarget
                         val targetKcal = when (dietMode) {
-                            DietMode.CUT -> (state.tdeeCalories * 0.80).roundToInt()
-                            DietMode.MAINTAIN -> state.tdeeCalories
-                            DietMode.BULK -> (state.tdeeCalories * 1.12).roundToInt()
+                            DietMode.CUT -> (baseMaintenanceKcal * 0.80).roundToInt()
+                            DietMode.MAINTAIN -> baseMaintenanceKcal
+                            DietMode.BULK -> (baseMaintenanceKcal * 1.12).roundToInt()
                         }
                         val modeLabel = when (dietMode) {
                             DietMode.CUT -> when (lang) { "uz" -> "Pasaytirish"; "en" -> "Fat loss"; else -> "Дефицит калорий" }
@@ -868,7 +891,7 @@ fun BodyScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "$targetKcal ккал",
+                                text = "$targetKcal ${strings.unitKcal}",
                                 fontSize = 34.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = (-0.8).sp,
@@ -880,19 +903,24 @@ fun BodyScreen(
                         GymLabeledField(
                             label = "${when (lang) { "uz" -> "Maqsadli vazn"; "en" -> "Target weight"; else -> "Целевой вес" }}, ${strings.unitKg}",
                             value = targetWeightInput,
-                            onValueChange = { targetWeightInput = it },
+                            onValueChange = { targetWeightInput = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            placeholder = "75"
+                            placeholder = "—"
                         )
 
                         GymPrimaryButton(
                             text = when (lang) {
                                 "uz" -> "Maqsadni saqlash"
-                                "en" -> "Save target"
+                                "en" -> "Save goals"
                                 else -> "Сохранить цели"
                             },
                             onClick = {
-                                onAction(BodyUiAction.OnSaveTargetWeight(targetWeightInput.toDoubleOrNull()))
+                                onAction(
+                                    BodyUiAction.OnSaveBodyAndCalorieGoals(
+                                        targetKg = targetWeightInput.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 },
+                                        calorieTarget = targetKcal.takeIf { it > 0 }
+                                    )
+                                )
                             },
                             fillWidth = true
                         )
@@ -1165,6 +1193,9 @@ private fun BodyMeasurementCleanRow(
                 measurement.waistCm?.let { add("${when (lang) { "uz" -> "Bel"; "en" -> "Waist"; else -> "Талия" }}: ${it.toInt()} см") }
                 measurement.chestCm?.let { add("${when (lang) { "uz" -> "Ko'krak"; "en" -> "Chest"; else -> "Грудь" }}: ${it.toInt()} см") }
                 measurement.bicepsCm?.let { add("${when (lang) { "uz" -> "Qo'l"; "en" -> "Arm"; else -> "Бицепс" }}: ${it.toInt()} см") }
+                measurement.shouldersCm?.let { add("${when (lang) { "uz" -> "Yelka"; "en" -> "Shoulders"; else -> "Плечи" }}: ${it.toInt()} см") }
+                measurement.neckCm?.let { add("${when (lang) { "uz" -> "Bo'yin"; "en" -> "Neck"; else -> "Шея" }}: ${it.toInt()} см") }
+                if (measurement.notes.isNotBlank()) add(measurement.notes)
             }
             if (extras.isNotEmpty()) {
                 Text(
@@ -1208,8 +1239,8 @@ private fun AddMeasurementBottomSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var weightInput by remember { mutableStateOf(formatOneDecimal(defaultWeight)) }
-    var heightInput by remember { mutableStateOf(defaultHeight.roundToInt().toString()) }
+    var weightInput by remember { mutableStateOf(if (defaultWeight > 0.0) formatOneDecimal(defaultWeight) else "") }
+    var heightInput by remember { mutableStateOf(if (defaultHeight > 0.0) defaultHeight.roundToInt().toString() else "") }
     var bodyFatInput by remember { mutableStateOf("") }
     var waistInput by remember { mutableStateOf("") }
     var chestInput by remember { mutableStateOf("") }
@@ -1319,14 +1350,16 @@ private fun AddMeasurementBottomSheet(
                 )
                 GymPrimaryButton(
                     text = when (lang) { "uz" -> "Saqlash"; "en" -> "Save"; else -> "Сохранить" },
+                    enabled = (weightInput.replace(',', '.').toDoubleOrNull() ?: 0.0) > 0.0,
                     onClick = {
+                        val w = weightInput.replace(',', '.').toDoubleOrNull() ?: return@GymPrimaryButton
                         onSave(
-                            weightInput.toDoubleOrNull() ?: defaultWeight,
-                            heightInput.toDoubleOrNull() ?: defaultHeight,
-                            bodyFatInput.toDoubleOrNull(),
-                            waistInput.toDoubleOrNull(),
-                            chestInput.toDoubleOrNull(),
-                            bicepsInput.toDoubleOrNull(),
+                            w,
+                            heightInput.replace(',', '.').toDoubleOrNull() ?: defaultHeight,
+                            bodyFatInput.replace(',', '.').toDoubleOrNull(),
+                            waistInput.replace(',', '.').toDoubleOrNull(),
+                            chestInput.replace(',', '.').toDoubleOrNull(),
+                            bicepsInput.replace(',', '.').toDoubleOrNull(),
                             notesInput.trim()
                         )
                     },
@@ -1347,7 +1380,8 @@ private fun TargetWeightDialog(
     onSave: (Double?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var input by remember { mutableStateOf(formatOneDecimal(currentTarget ?: latestWeight)) }
+    val initial = (currentTarget ?: latestWeight).takeIf { it > 0.0 }?.let { formatOneDecimal(it) } ?: ""
+    var input by remember { mutableStateOf(initial) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1371,15 +1405,15 @@ private fun TargetWeightDialog(
             GymLabeledField(
                 label = unitLabel,
                 value = input,
-                onValueChange = { input = it },
+                onValueChange = { input = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                placeholder = "75"
+                placeholder = "—"
             )
         },
         confirmButton = {
             GymPrimaryButton(
                 text = when (lang) { "uz" -> "Saqlash"; "en" -> "Save"; else -> "Сохранить" },
-                onClick = { onSave(input.toDoubleOrNull()) }
+                onClick = { onSave(input.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0.0 }) }
             )
         },
         dismissButton = {

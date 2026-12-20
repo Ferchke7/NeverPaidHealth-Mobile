@@ -57,4 +57,22 @@ class ExerciseVisualResolverTest {
         assertFalse(custom.hasImages)
         assertEquals(emptyList(), custom.frameUrls)
     }
+
+    @Test
+    fun resolvesStudioVisualsAndArchetypeFallbacksWhenRequested() {
+        val burpee = ExerciseVisualResolver.resolve("Бёрпи")
+        assertTrue(burpee.hasAnimatedFrames)
+        assertEquals("Custom_Burpee", burpee.resolvedId)
+
+        val uzBench = ExerciseVisualResolver.resolve("Shtanga yotib siqish")
+        assertEquals("Barbell_Bench_Press_-_Medium_Grip", uzBench.resolvedId)
+
+        val customWithFallback = ExerciseVisualResolver.resolve(
+            nameOrId = "Авторское супер упражнение X99",
+            fallbackMuscle = "back",
+            includeArchetypeFallback = true
+        )
+        assertTrue(customWithFallback.hasAnimatedFrames)
+        assertEquals(2, customWithFallback.frameUrls.size)
+    }
 }

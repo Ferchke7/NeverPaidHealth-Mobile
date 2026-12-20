@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -198,17 +200,48 @@ fun DashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
-    val lang = when (strings.navWorkouts) {
-        "Mashg'ulotlar" -> "uz"
-        "Workouts" -> "en"
-        else -> "ru"
-    }
+    val lang = strings.languageCode
 
     var searchQuery by remember { mutableStateOf("") }
-    var sortMode by remember { mutableStateOf("custom") } // "custom" | "prebuilt" | "alpha"
+    var sortMode by remember { mutableStateOf("all") } // "all" | "custom" | "prebuilt" | "alpha"
+    var pendingDeleteRoutine by remember { mutableStateOf<Routine?>(null) }
 
     LaunchedEffect(Unit) {
         onAction(DashboardUiAction.OnRefreshClick)
+    }
+
+    if (pendingDeleteRoutine != null) {
+        val target = pendingDeleteRoutine!!
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRoutine = null },
+            containerColor = DarkSurface,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    text = strings.dashboardDeleteRoutineConfirm,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(text = target.title)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteRoutine = null
+                        onAction(DashboardUiAction.OnDeleteRoutineClick(target.id))
+                    }
+                ) {
+                    Text(text = strings.delete, color = CrimsonRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteRoutine = null }) {
+                    Text(text = strings.cancel, color = TextSecondary)
+                }
+            }
+        )
     }
 
     if (state.isLoading && state.prebuiltRoutines.isEmpty() && state.customRoutines.isEmpty()) {
@@ -232,7 +265,7 @@ fun DashboardScreen(
         }
     }
 
-    val combinedRoutines = remember(state.customRoutines, state.prebuiltRoutines, searchQuery, sortMode) {
+    val combinedRoutines = remember(state.customRoutines, state.prebuiltRoutines, searchQuery, sortMode, state.isReorderingRoutines) {
         val personal = state.customRoutines
             .filter { it.userId != "00000000-0000-0000-0000-000000000000" && !it.id.startsWith("prebuilt-") }
             .map { true to it }
@@ -245,10 +278,12 @@ fun DashboardScreen(
             .map { false to it }
         val allLibrary = if (systemLibrary.isNotEmpty()) systemLibrary else taggedPrebuilt
 
-        val ordered = when (sortMode) {
-            "prebuilt" -> allLibrary
-            "alpha" -> personal.sortedBy { it.second.title.lowercase() }
-            else -> personal
+        val ordered = when {
+            state.isReorderingRoutines -> personal
+            sortMode == "custom" -> personal
+            sortMode == "prebuilt" -> allLibrary
+            sortMode == "alpha" -> (personal + allLibrary).sortedBy { it.second.title.lowercase() }
+            else -> personal + allLibrary
         }
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) {
@@ -266,52 +301,10 @@ fun DashboardScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Royal Violet Hero Header + Floating Quick Dock
-        item(key = "page_header", contentType = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                RoyalHeroCard(bottomExtraPadding = 22.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = strings.navWorkouts,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = (-0.7).sp,
-                                color = InkWhite
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(InkWhite.copy(alpha = 0.16f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${state.totalWorkouts} ${strings.workoutsDone}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = InkWhite,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
-                    }
-                }
-                TrainingHubQuickActions(onNavigateToScreen = onNavigateToScreen)
-            }
-        }
-
-        // 2. Active Workout Hero Banner (if in progress)
+        // 1. Active Workout Banner OR Active Program Schedule Card
         if (state.hasActiveWorkout) {
             item(key = "active_workout_banner", contentType = "active_banner") {
                 ActiveWorkoutBannerCard(
@@ -324,36 +317,7 @@ fun DashboardScreen(
             }
         }
 
-        // 3. Quick Start Actions
-        item(key = "quick_actions", contentType = "actions") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GymPrimaryButton(
-                    text = when (lang) {
-                        "uz" -> "+ Bo'sh mashg'ulot"
-                        "en" -> "+ Empty workout"
-                        else -> "+ Пустая тренировка"
-                    },
-                    onClick = { onAction(DashboardUiAction.OnStartEmptyWorkoutClick) },
-                    modifier = Modifier.weight(1.3f),
-                    fillWidth = true
-                )
-                GymOutlineButton(
-                    text = when (lang) {
-                        "uz" -> "Yangi shablon"
-                        "en" -> "New template"
-                        else -> "Новый сплит"
-                    },
-                    onClick = { onAction(DashboardUiAction.OnOpenRoutineEditor(null)) },
-                    modifier = Modifier.weight(1f),
-                    fillWidth = true
-                )
-            }
-        }
-
-        // 4. Active Program Schedule Card
+        // 2. Active Program Schedule Card
         item(key = "active_program_schedule", contentType = "active_program") {
             ActiveProgramScheduleSection(
                 bundle = state.activeProgramBundle,
@@ -362,6 +326,7 @@ fun DashboardScreen(
                 onSelectDayTab = { onAction(DashboardUiAction.OnSelectProgramDayTab(it)) },
                 onStartProgramDay = { onAction(DashboardUiAction.OnStartProgramDayClick(it)) },
                 onSkipRestDay = { onAction(DashboardUiAction.OnSkipRestDayClick) },
+                onDeactivateProgram = { onAction(DashboardUiAction.OnDeactivateProgramClick) },
                 onInspectExercise = { id, name ->
                     onAction(DashboardUiAction.OnInspectExerciseById(id, name))
                 },
@@ -369,15 +334,32 @@ fun DashboardScreen(
             )
         }
 
-        // 5. Templates Header, Search & Sort Chips
+        // 3. Quick Start Actions (+ Пустая тренировка & Новый сплит)
+        item(key = "quick_actions", contentType = "actions") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GymPrimaryButton(
+                    text = strings.dashboardEmptyWorkout,
+                    onClick = { onAction(DashboardUiAction.OnStartEmptyWorkoutClick) },
+                    modifier = Modifier.weight(1.3f),
+                    fillWidth = true
+                )
+                GymOutlineButton(
+                    text = strings.dashboardNewTemplate,
+                    onClick = { onAction(DashboardUiAction.OnOpenRoutineEditor(null)) },
+                    modifier = Modifier.weight(1f),
+                    fillWidth = true
+                )
+            }
+        }
+
+        // 4. Templates Header, Search & Sort Chips
         item(key = "templates_controls", contentType = "controls") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 GymSectionTitle(
-                    title = when (lang) {
-                        "uz" -> "Shablonlar"
-                        "en" -> "Templates"
-                        else -> "Мои сплиты и шаблоны"
-                    },
+                    title = strings.dashboardMyTemplates,
                     actionLabel = when (lang) {
                         "uz" -> "+ Yaratish"
                         "en" -> "+ Create"
@@ -403,41 +385,38 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "custom" to when (lang) { "uz" -> "Meniki"; "en" -> "Mine"; else -> "Мои" },
-                        "prebuilt" to when (lang) { "uz" -> "Bazaviy"; "en" -> "Starter"; else -> "Базовые" },
+                        "all" to strings.programsFilterAll,
+                        "custom" to when (lang) { "uz" -> "Meniki ($personalCount)"; "en" -> "Mine ($personalCount)"; else -> "Мои ($personalCount)" },
+                        "prebuilt" to strings.dashboardStarterTemplates,
                         "alpha" to when (lang) { "uz" -> "A–Z"; "en" -> "A–Z"; else -> "А–Я" }
                     ).forEach { (key, label) ->
                         GymPillTab(
                             text = label,
-                            selected = sortMode == key,
-                            onClick = { sortMode = key }
+                            selected = sortMode == key && !state.isReorderingRoutines,
+                            onClick = {
+                                if (state.isReorderingRoutines) {
+                                    onAction(DashboardUiAction.OnToggleReorderRoutines)
+                                }
+                                sortMode = key
+                            }
                         )
                     }
 
-                    if (sortMode == "custom" && personalCount > 1 && searchQuery.isBlank()) {
+                    if (personalCount > 1 && searchQuery.isBlank()) {
                         GymPillTab(
-                            text = if (state.isReorderingRoutines) {
-                                when (lang) {
-                                    "uz" -> "✓ Tayyor"
-                                    "en" -> "✓ Done"
-                                    else -> "✓ Готово"
-                                }
-                            } else {
-                                when (lang) {
-                                    "uz" -> "⇅ Tartib"
-                                    "en" -> "⇅ Reorder"
-                                    else -> "⇅ Порядок"
-                                }
-                            },
+                            text = if (state.isReorderingRoutines) "✓ ${strings.done}" else strings.dashboardReorderBtn,
                             selected = state.isReorderingRoutines,
-                            onClick = { onAction(DashboardUiAction.OnToggleReorderRoutines) }
+                            onClick = {
+                                sortMode = "custom"
+                                onAction(DashboardUiAction.OnToggleReorderRoutines)
+                            }
                         )
                     }
                 }
             }
         }
 
-        // 6. Templates List
+        // 5. Templates List
         if (combinedRoutines.isEmpty()) {
             item(key = "empty_templates", contentType = "empty") {
                 GymEmptyCard(
@@ -451,11 +430,7 @@ fun DashboardScreen(
                         "en" -> "Create a new template or clear your search filter."
                         else -> "Создайте свой сплит или сбросьте фильтр поиска."
                     },
-                    primaryActionLabel = when (lang) {
-                        "uz" -> "Yangi shablon"
-                        "en" -> "New template"
-                        else -> "Новый сплит"
-                    },
+                    primaryActionLabel = strings.dashboardNewTemplate,
                     onPrimaryAction = { onAction(DashboardUiAction.OnOpenRoutineEditor(null)) },
                     secondaryActionLabel = if (searchQuery.isNotBlank()) {
                         when (lang) {
@@ -468,7 +443,7 @@ fun DashboardScreen(
                 )
             }
         } else {
-            val isReorderActive = sortMode == "custom" && state.isReorderingRoutines && searchQuery.isBlank()
+            val isReorderActive = state.isReorderingRoutines && searchQuery.isBlank()
             itemsIndexed(
                 items = combinedRoutines,
                 key = { index, (isCustom, r) -> "${if (isCustom) "custom" else "prebuilt"}_${r.id}_$index" },
@@ -506,7 +481,7 @@ fun DashboardScreen(
                         )
                     },
                     onDelete = if (isCustom) {
-                        { onAction(DashboardUiAction.OnDeleteRoutineClick(routine.id)) }
+                        { pendingDeleteRoutine = routine }
                     } else null
                 )
             }
@@ -597,9 +572,11 @@ private fun ActiveProgramScheduleSection(
     onSelectDayTab: (Int) -> Unit,
     onStartProgramDay: (ProgramDay) -> Unit,
     onSkipRestDay: () -> Unit,
+    onDeactivateProgram: () -> Unit,
     onInspectExercise: (String, String) -> Unit,
     onNavigateToPrograms: () -> Unit
 ) {
+    val strings = LocalDudaStrings.current
     val program = bundle?.program
     val currentDayNumber = bundle?.userProgram?.currentDayNumber ?: 1
 
@@ -613,30 +590,18 @@ private fun ActiveProgramScheduleSection(
                 }
             )
             Text(
-                text = when (lang) {
-                    "uz" -> "Faol dastur tanlanmagan"
-                    "en" -> "No active program selected"
-                    else -> "Выберите программу тренировок"
-                },
-                fontSize = 20.sp,
+                text = strings.dashboardChooseProgramTitle,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = TextPrimary
             )
             Text(
-                text = when (lang) {
-                    "uz" -> "PPL, Upper/Lower yoki Full Body dasturlarini katalogdan tanlang."
-                    "en" -> "Pick a structured split (PPL, Upper/Lower, Full Body) from the catalog."
-                    else -> "Готовые сплиты PPL, Upper/Lower и Full Body с расписанием по дням."
-                },
-                fontSize = 14.sp,
+                text = strings.dashboardChooseProgramDesc,
+                fontSize = 13.sp,
                 color = TextSecondary
             )
             GymOutlineButton(
-                text = when (lang) {
-                    "uz" -> "Dasturlar katalogi"
-                    "en" -> "Browse programs"
-                    else -> "Открыть каталог программ"
-                },
+                text = strings.dashboardBrowseProgramsBtn,
                 onClick = onNavigateToPrograms,
                 fillWidth = true
             )
@@ -653,7 +618,6 @@ private fun ActiveProgramScheduleSection(
         backgroundColor = DarkSurface,
         borderColor = BorderHighlight
     ) {
-        val strings = LocalDudaStrings.current
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -789,15 +753,27 @@ private fun ActiveProgramScheduleSection(
                 }
 
                 GymPrimaryButton(
-                    text = when (lang) {
-                        "uz" -> "Mashg'ulotni boshlash"
-                        "en" -> "Start workout"
-                        else -> "Начать тренировку дня"
-                    },
+                    text = strings.dashboardStartWorkoutBtn,
                     onClick = { onStartProgramDay(selectedDay) },
                     fillWidth = true
                 )
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            Text(
+                text = strings.dashboardDeactivateProgram,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMuted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDeactivateProgram)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
         }
     }
 }
@@ -1070,8 +1046,10 @@ private fun RoutineDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.86f)
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
+            val strings = LocalDudaStrings.current
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1093,7 +1071,7 @@ private fun RoutineDetailBottomSheet(
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Закрыть", tint = TextSecondary)
+                    Icon(Icons.Default.Close, contentDescription = strings.commonClose, tint = TextSecondary)
                 }
             }
 
@@ -1102,6 +1080,7 @@ private fun RoutineDetailBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1159,13 +1138,13 @@ private fun RoutineDetailBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 GymOutlineButton(
-                    text = if (isCustom) "Изменить" else "Копировать",
+                    text = if (isCustom) strings.commonEdit else strings.commonDuplicate,
                     onClick = onEditRoutine,
                     modifier = Modifier.weight(1f),
                     fillWidth = true
                 )
                 GymPrimaryButton(
-                    text = "Начать тренировку",
+                    text = strings.dashboardStartWorkoutBtn,
                     onClick = onStartWorkout,
                     modifier = Modifier.weight(1.3f),
                     fillWidth = true
@@ -1315,15 +1294,25 @@ private fun RoutineEditorBottomSheet(
                             }
                         }
 
+                        var setsText by remember(ex.exerciseId, idx) { mutableStateOf(ex.targetSets.toString()) }
+                        var minRepsText by remember(ex.exerciseId, idx) { mutableStateOf(ex.targetRepsMin.toString()) }
+                        var maxRepsText by remember(ex.exerciseId, idx) { mutableStateOf(ex.targetRepsMax.toString()) }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             GymLabeledField(
-                                label = "Подходы",
-                                value = ex.targetSets.toString(),
+                                label = when (LocalDudaStrings.current.languageCode) {
+                                    "uz" -> "Yondashuv"
+                                    "en" -> "Sets"
+                                    else -> "Подходы"
+                                },
+                                value = setsText,
                                 onValueChange = { v ->
-                                    v.toIntOrNull()?.let { sets ->
+                                    val digits = v.filter { it.isDigit() }.take(2)
+                                    setsText = digits
+                                    digits.toIntOrNull()?.let { sets ->
                                         onAction(DashboardUiAction.OnUpdateEditorExerciseSets(idx, sets))
                                     }
                                 },
@@ -1331,10 +1320,16 @@ private fun RoutineEditorBottomSheet(
                                 modifier = Modifier.weight(1f)
                             )
                             GymLabeledField(
-                                label = "Мин повт.",
-                                value = ex.targetRepsMin.toString(),
+                                label = when (LocalDudaStrings.current.languageCode) {
+                                    "uz" -> "Min takror"
+                                    "en" -> "Min reps"
+                                    else -> "Мин повт."
+                                },
+                                value = minRepsText,
                                 onValueChange = { v ->
-                                    v.toIntOrNull()?.let { minR ->
+                                    val digits = v.filter { it.isDigit() }.take(3)
+                                    minRepsText = digits
+                                    digits.toIntOrNull()?.let { minR ->
                                         onAction(DashboardUiAction.OnUpdateEditorExerciseReps(idx, minR, ex.targetRepsMax))
                                     }
                                 },
@@ -1342,10 +1337,16 @@ private fun RoutineEditorBottomSheet(
                                 modifier = Modifier.weight(1f)
                             )
                             GymLabeledField(
-                                label = "Макс повт.",
-                                value = ex.targetRepsMax.toString(),
+                                label = when (LocalDudaStrings.current.languageCode) {
+                                    "uz" -> "Maks takror"
+                                    "en" -> "Max reps"
+                                    else -> "Макс повт."
+                                },
+                                value = maxRepsText,
                                 onValueChange = { v ->
-                                    v.toIntOrNull()?.let { maxR ->
+                                    val digits = v.filter { it.isDigit() }.take(3)
+                                    maxRepsText = digits
+                                    digits.toIntOrNull()?.let { maxR ->
                                         onAction(DashboardUiAction.OnUpdateEditorExerciseReps(idx, ex.targetRepsMin, maxR))
                                     }
                                 },

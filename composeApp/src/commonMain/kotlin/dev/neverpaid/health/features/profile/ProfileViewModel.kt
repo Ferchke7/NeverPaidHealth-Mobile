@@ -2,8 +2,8 @@ package dev.neverpaid.health.features.profile
 
 import dev.neverpaid.health.core.mvi.BaseViewModel
 import dev.neverpaid.health.domain.repository.NeverPaidRepository
-import dev.neverpaid.health.domain.repository.UserPreferencesData
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 class ProfileViewModel(
     private val repository: NeverPaidRepository
@@ -38,19 +38,19 @@ class ProfileViewModel(
                 updatePrefs { copy(vibrationEnabled = action.enabled) }
             }
             is ProfileUiAction.OnUpdateCalorieTarget -> {
-                updateState { copy(calorieTargetInput = action.value) }
+                updateState { copy(calorieTargetInput = action.value.filter { it.isDigit() }) }
             }
             is ProfileUiAction.OnUpdateProteinTarget -> {
-                updateState { copy(proteinTargetInput = action.value) }
+                updateState { copy(proteinTargetInput = action.value.filter { it.isDigit() }) }
             }
             is ProfileUiAction.OnUpdateCarbsTarget -> {
-                updateState { copy(carbsTargetInput = action.value) }
+                updateState { copy(carbsTargetInput = action.value.filter { it.isDigit() }) }
             }
             is ProfileUiAction.OnUpdateFatsTarget -> {
-                updateState { copy(fatsTargetInput = action.value) }
+                updateState { copy(fatsTargetInput = action.value.filter { it.isDigit() }) }
             }
             is ProfileUiAction.OnUpdateWaterGoal -> {
-                updateState { copy(waterGoalInput = action.value) }
+                updateState { copy(waterGoalInput = action.value.filter { it.isDigit() }) }
             }
             ProfileUiAction.OnSaveMacroTargets -> saveMacroTargets()
             is ProfileUiAction.OnSelectFeedbackFilter -> {
@@ -60,7 +60,7 @@ class ProfileViewModel(
                 updateState {
                     copy(
                         isFeedbackModalOpen = true,
-                        feedbackCategory = "feature",
+                        feedbackCategory = "idea",
                         feedbackRating = 5,
                         feedbackMessage = "",
                         errorMessage = null
@@ -100,7 +100,12 @@ class ProfileViewModel(
                         useKilograms = prefs.useKilograms,
                         defaultRestSeconds = prefs.defaultRestSeconds,
                         soundAlertsEnabled = prefs.soundAlertsEnabled,
-                        vibrationEnabled = prefs.vibrationEnabled
+                        vibrationEnabled = prefs.vibrationEnabled,
+                        calorieTargetInput = prefs.calorieTarget.toString(),
+                        proteinTargetInput = prefs.proteinTargetG.toString(),
+                        carbsTargetInput = prefs.carbsTargetG.toString(),
+                        fatsTargetInput = prefs.fatsTargetG.toString(),
+                        waterGoalInput = prefs.waterGoalMl.toString()
                     )
                 }
             }
@@ -113,11 +118,7 @@ class ProfileViewModel(
                         copy(
                             user = user,
                             userName = user.name.ifBlank { "Атлет" },
-                            userEmail = user.email,
-                            calorieTargetInput = user.targetCalories.toString(),
-                            proteinTargetInput = user.targetProteinG.toString(),
-                            carbsTargetInput = user.targetCarbsG.toString(),
-                            fatsTargetInput = user.targetFatG.toString()
+                            userEmail = user.email
                         )
                     }
                 }
@@ -150,12 +151,23 @@ class ProfileViewModel(
         val p = state.proteinTargetInput.toIntOrNull()?.coerceIn(20, 600) ?: 175
         val c = state.carbsTargetInput.toIntOrNull()?.coerceIn(20, 1000) ?: 250
         val f = state.fatsTargetInput.toIntOrNull()?.coerceIn(10, 400) ?: 75
+        val water = state.waterGoalInput.toIntOrNull()?.coerceIn(500, 10000) ?: 2500
 
         launchGuarded(
             onError = { err ->
                 updateState { copy(errorMessage = err.message) }
             }
         ) {
+            val currentPrefs = repository.getUserPreferences().first()
+            repository.updatePreferences(
+                currentPrefs.copy(
+                    calorieTarget = cal,
+                    proteinTargetG = p,
+                    carbsTargetG = c,
+                    fatsTargetG = f,
+                    waterGoalMl = water
+                )
+            )
             repository.updateUserStatsLocal {
                 it.copy(
                     targetCalories = cal,
@@ -164,7 +176,12 @@ class ProfileViewModel(
                     targetFatG = f
                 )
             }
-            updateState { copy(successMessage = "Цели КБЖУ сохранены") }
+            val savedMsg = when (state.languageCode.lowercase()) {
+                "uz" -> "Sozlamalar va maqsadlar saqlandi"
+                "en" -> "Settings and goals saved"
+                else -> "Настройки и цели сохранены"
+            }
+            updateState { copy(successMessage = savedMsg, errorMessage = null) }
         }
     }
 
@@ -172,7 +189,12 @@ class ProfileViewModel(
         val state = currentState
         val msg = state.feedbackMessage.trim()
         if (msg.isBlank()) {
-            updateState { copy(errorMessage = "Напишите ваш отзыв или предложение") }
+            val emptyErr = when (state.languageCode.lowercase()) {
+                "uz" -> "Fikr yoki taklifingizni yozing"
+                "en" -> "Please enter your feedback or idea"
+                else -> "Напишите ваш отзыв или предложение"
+            }
+            updateState { copy(errorMessage = emptyErr) }
             return
         }
 
@@ -188,17 +210,23 @@ class ProfileViewModel(
         ) {
             updateState { copy(isSubmittingFeedback = true, errorMessage = null) }
             val created = repository.submitFeedback(
-                category = state.feedbackCategory,
+                category = state.feedbackCategory.ifBlank { "idea" },
                 title = msg.take(60),
-                description = msg
+                description = msg,
+                rating = state.feedbackRating.coerceIn(1, 5)
             )
+            val thanksMsg = when (state.languageCode.lowercase()) {
+                "uz" -> "Fikringiz uchun rahmat!"
+                "en" -> "Thank you for your feedback!"
+                else -> "Спасибо за ваш отзыв!"
+            }
             updateState {
                 copy(
                     isSubmittingFeedback = false,
                     isFeedbackModalOpen = false,
                     feedbackMessage = "",
                     feedbackList = listOf(created) + feedbackList,
-                    successMessage = "Спасибо за ваш отзыв!"
+                    successMessage = thanksMsg
                 )
             }
         }
@@ -228,8 +256,9 @@ class ProfileViewModel(
         updateState { updated }
 
         launchGuarded(onError = { err -> sendError(err) }) {
+            val currentPrefs = repository.getUserPreferences().first()
             repository.updatePreferences(
-                UserPreferencesData(
+                currentPrefs.copy(
                     useKilograms = updated.useKilograms,
                     defaultRestSeconds = updated.defaultRestSeconds,
                     soundAlertsEnabled = updated.soundAlertsEnabled,

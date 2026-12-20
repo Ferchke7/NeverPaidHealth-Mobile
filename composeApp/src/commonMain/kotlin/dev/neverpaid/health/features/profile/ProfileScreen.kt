@@ -128,13 +128,9 @@ fun ProfileScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "header", contentType = "header") {
-            GymPageHeader(title = strings.profileTitle)
-        }
-
         if (state.isLoading && state.user == null) {
             item(key = "loading_card", contentType = "loading") {
                 GymLoadingCard(
@@ -180,132 +176,120 @@ fun ProfileScreen(
             }
         }
 
-        // 1. Royal Violet Athlete Profile Hero + Language Preference Card (Figma Screen 10)
+        // 1. Clean Athlete Identity + Language & Theme Card
         item(key = "account_card", contentType = "account") {
+            val fallbackAthlete = when (lang) { "uz" -> "Atlet"; "en" -> "Athlete"; else -> "Атлет" }
             val displayName = if (state.isGuest) {
                 when (lang) { "uz" -> "Mehmon"; "en" -> "Guest Athlete"; else -> "Гость" }
             } else {
-                state.userName.ifBlank { "Атлет" }
+                state.userName.ifBlank { fallbackAthlete }
             }
             val initial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "D"
 
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                RoyalHeroCard(bottomExtraPadding = 22.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+            GymCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(AccentLimeSubtle),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(60.dp)
-                                .clip(CircleShape)
-                                .background(InkWhite),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Text(
+                            text = initial,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Black,
+                            color = AccentLime
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = displayName,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                            color = TextPrimary
+                        )
+                        if (state.userEmail.isNotBlank()) {
                             Text(
-                                text = initial,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Black,
-                                color = VioletPrimary
+                                text = state.userEmail,
+                                fontSize = 13.sp,
+                                color = TextSecondary
                             )
                         }
+                    }
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = displayName,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Black,
-                                color = InkWhite
-                            )
-                            if (state.userEmail.isNotBlank()) {
-                                Text(
-                                    text = state.userEmail,
-                                    fontSize = 13.sp,
-                                    color = HeroMuted
-                                )
+                    GymOutlineButton(
+                        text = if (state.isGuest) {
+                            when (lang) { "uz" -> "Kirish"; "en" -> "Sign in"; else -> "Войти" }
+                        } else {
+                            when (lang) { "uz" -> "Yangilash"; "en" -> "Sync"; else -> "Синхр." }
+                        },
+                        onClick = {
+                            if (state.isGuest) {
+                                onAction(ProfileUiAction.OnLogoutClick)
+                            } else {
+                                onAction(ProfileUiAction.OnRefresh)
                             }
                         }
+                    )
+                }
 
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(InkWhite)
-                                .clickable {
-                                    if (state.isGuest) {
-                                        onAction(ProfileUiAction.OnLogoutClick)
-                                    } else {
-                                        onAction(ProfileUiAction.OnRefresh)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (state.isGuest) {
-                                    when (lang) { "uz" -> "Kirish"; "en" -> "Sign in"; else -> "Войти" }
-                                } else {
-                                    when (lang) { "uz" -> "Yangilash"; "en" -> "Sync"; else -> "Синхр." }
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = VioletPrimary
+                GymDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.profileLanguage,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        languages.forEach { (code, label) ->
+                            GymPillTab(
+                                text = label,
+                                selected = state.languageCode.equals(code, ignoreCase = true),
+                                onClick = { onAction(ProfileUiAction.OnSelectLanguage(code)) }
                             )
                         }
                     }
                 }
 
-                GymCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.profileLanguage,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            languages.forEach { (code, label) ->
-                                GymPillTab(
-                                    text = label,
-                                    selected = state.languageCode.equals(code, ignoreCase = true),
-                                    onClick = { onAction(ProfileUiAction.OnSelectLanguage(code)) }
-                                )
-                            }
-                        }
-                    }
+                GymDivider()
 
-                    GymDivider()
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.profileThemeLabel,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.profileThemeLabel,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GymPillTab(
+                            text = strings.profileThemeLight,
+                            selected = !state.isDarkTheme,
+                            onClick = { onAction(ProfileUiAction.OnToggleDarkTheme(false)) }
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            GymPillTab(
-                                text = strings.profileThemeLight,
-                                selected = !state.isDarkTheme,
-                                onClick = { onAction(ProfileUiAction.OnToggleDarkTheme(false)) }
-                            )
-                            GymPillTab(
-                                text = strings.profileThemeDark,
-                                selected = state.isDarkTheme,
-                                onClick = { onAction(ProfileUiAction.OnToggleDarkTheme(true)) }
-                            )
-                        }
+                        GymPillTab(
+                            text = strings.profileThemeDark,
+                            selected = state.isDarkTheme,
+                            onClick = { onAction(ProfileUiAction.OnToggleDarkTheme(true)) }
+                        )
                     }
                 }
             }
@@ -841,8 +825,10 @@ private fun FeedbackItemCleanRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            val starsSuffix = if (item.rating in 1..5) " · ${"★".repeat(item.rating)}" else ""
+            val datePart = if (item.createdAt.isNotBlank()) " · ${item.createdAt.take(10)}" else ""
             Text(
-                text = "${item.userName.ifBlank { "Атлет" }} · $categoryLabel · ${item.createdAt.take(10)}",
+                text = "${item.userName.ifBlank { "Атлет" }} · $categoryLabel$starsSuffix$datePart",
                 fontSize = 12.sp,
                 color = AccentLime,
                 fontWeight = FontWeight.Bold

@@ -47,6 +47,7 @@ import dev.neverpaid.health.domain.model.SetActiveProgramRequestDto
 import dev.neverpaid.health.domain.model.StartWorkoutRequestDto
 import dev.neverpaid.health.domain.model.TodoTask
 import dev.neverpaid.health.domain.model.TrainingProgram
+import dev.neverpaid.health.domain.model.UpdateProfileMeRequestDto
 import dev.neverpaid.health.domain.model.UpdateUnitPreferenceRequestDto
 import dev.neverpaid.health.domain.model.UpdateWorkoutRequestDto
 import dev.neverpaid.health.domain.model.UserProfileDto
@@ -204,6 +205,18 @@ class DudaApiClient(
         val merged = (cached ?: updated).copy(unitPreference = updated.unitPreference)
         DudaLocalStorage.setUserProfile(merged)
         return merged
+    }
+
+    suspend fun updateProfileMe(request: UpdateProfileMeRequestDto): UserProfileDto {
+        val response = client.put("${baseUrl()}/profile/me") {
+            contentType(ContentType.Application.Json)
+            header("Accept-Language", language())
+            token()?.let { header("Authorization", "Bearer $it") }
+            setBody(request)
+        }
+        val updated = handleResponse<UserProfileDto>(response)
+        DudaLocalStorage.setUserProfile(updated)
+        return updated
     }
 
     suspend fun logout() {
@@ -487,6 +500,42 @@ class DudaApiClient(
         handleResponse<Unit>(response)
     }
 
+    suspend fun advanceActiveProgramDay(): ActiveProgramBundle? {
+        val primary = client.post("${baseUrl()}/programs/active/advance") {
+            header("Accept-Language", language())
+            token()?.let { header("Authorization", "Bearer $it") }
+        }
+        val response = if (primary.status == HttpStatusCode.NotFound) {
+            client.post("${baseUrl()}/programs/user/active/advance") {
+                header("Accept-Language", language())
+                token()?.let { header("Authorization", "Bearer $it") }
+            }
+        } else {
+            primary
+        }
+        if (response.status == HttpStatusCode.NoContent) return null
+        if (response.status.isSuccess()) {
+            return runCatching { response.body<ActiveProgramBundle>() }.getOrNull()
+        }
+        return handleResponse(response)
+    }
+
+    suspend fun deactivateActiveProgram() {
+        val primary = client.delete("${baseUrl()}/programs/active") {
+            header("Accept-Language", language())
+            token()?.let { header("Authorization", "Bearer $it") }
+        }
+        val response = if (primary.status == HttpStatusCode.NotFound) {
+            client.delete("${baseUrl()}/programs/user/active") {
+                header("Accept-Language", language())
+                token()?.let { header("Authorization", "Bearer $it") }
+            }
+        } else {
+            primary
+        }
+        handleResponse<Unit>(response)
+    }
+
     suspend fun getInstalledPrograms(): List<ActiveProgramBundle> {
         val response = client.get("${baseUrl()}/programs/user/installed") {
             header("Accept-Language", language())
@@ -735,6 +784,22 @@ class DudaApiClient(
             setBody(request)
         }
         return handleResponse(response)
+    }
+
+    suspend fun updateMealLog(mealId: String, request: SaveMealRequestDto): MealLog {
+        val putResp = client.put("${baseUrl()}/nutrition/meals/$mealId") {
+            contentType(ContentType.Application.Json)
+            header("Accept-Language", language())
+            token()?.let { header("Authorization", "Bearer $it") }
+            setBody(request)
+        }
+        if (putResp.status == HttpStatusCode.NotFound || putResp.status == HttpStatusCode.MethodNotAllowed) {
+            // Safe create-before-delete fallback: never deletes old meal if save fails
+            val created = saveMealLog(request)
+            runCatching { deleteMealLog(mealId) }
+            return created
+        }
+        return handleResponse(putResp)
     }
 
     suspend fun deleteMealLog(mealId: String) {

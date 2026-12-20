@@ -7,7 +7,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-// "illogical-impulse (end-4/dots-hyprland) · Material 3 Expressive" Design System Tokens
+// "Obsidian Precision" (Dark) & "Clean Paper" (Light) Design System Tokens (DESIGN.html 2.0)
 @Immutable
 data class DudaColorPalette(
     val royalCanvas: Color,
@@ -21,59 +21,73 @@ data class DudaColorPalette(
     val textSoft: Color,
     val textSecondary: Color,
     val textMuted: Color,
+    val ctaBg: Color,
+    val ctaFg: Color,
+    val emeraldInk: Color,
     val emeraldBg: Color,
     val emeraldBorder: Color,
     val amberSubtle: Color,
     val infoAccentLight: Color,
+    val crimsonInk: Color,
     val crimsonSubtle: Color,
     val chartNavyBar: Color,
-    val violetInk: Color
+    val violetInk: Color,
+    val isDark: Boolean
 )
 
 val LightDudaPalette = DudaColorPalette(
-    royalCanvas = Color(0xFFF3F3F7),
-    royalWell = Color(0xFFECECF2),
+    royalCanvas = Color(0xFFFAFAFC),
+    royalWell = Color(0xFFF0F1F6),
     surfaceWhite = Color(0xFFFFFFFF),
-    surfaceLilac = Color(0xFFF1EBFE),
-    surfaceLilacPressed = Color(0xFFE3D5FD),
-    borderLilac = Color(0xFFE3E3EC),
-    borderLilacStrong = Color(0xFFD2D2DF),
-    textPrimary = Color(0xFF16161D),
-    textSoft = Color(0xFF3E3E4E),
-    textSecondary = Color(0xFF606074),
-    textMuted = Color(0xFF8A8A9E),
-    emeraldBg = Color(0xFFE6F7F0),
-    emeraldBorder = Color(0xFFA7E3CA),
-    amberSubtle = Color(0xFFFEF3C7),
-    infoAccentLight = Color(0xFFE0F2FE),
-    crimsonSubtle = Color(0xFFFEE2E2),
-    chartNavyBar = Color(0xFF7C3AED),
-    violetInk = Color(0xFF7C3AED)
+    surfaceLilac = Color(0xFFF1ECFA),
+    surfaceLilacPressed = Color(0xFFE4D9F7),
+    borderLilac = Color(0xFFE2E4EC),
+    borderLilacStrong = Color(0xFFCFD3E0),
+    textPrimary = Color(0xFF15161B),
+    textSoft = Color(0xFF343846),
+    textSecondary = Color(0xFF5B6072),
+    textMuted = Color(0xFF8C91A4),
+    ctaBg = Color(0xFF6D39CD),
+    ctaFg = Color(0xFFFFFFFF),
+    emeraldInk = Color(0xFF067A57),
+    emeraldBg = Color(0xFFE7F5EF),
+    emeraldBorder = Color(0xFFABD8C5),
+    amberSubtle = Color(0xFFFEF3DC),
+    infoAccentLight = Color(0xFFE3F2FD),
+    crimsonInk = Color(0xFFD92D4B),
+    crimsonSubtle = Color(0xFFFDECEF),
+    chartNavyBar = Color(0xFF6D39CD),
+    violetInk = Color(0xFF6D39CD),
+    isDark = false
 )
 
-// Obsidian layered charcoal + muted amethyst palette (matching ShareItUp)
 val DarkDudaPalette = DudaColorPalette(
-    royalCanvas = Color(0xFF0E0E11),
-    royalWell = Color(0xFF141418),
-    surfaceWhite = Color(0xFF18181D),
-    surfaceLilac = Color(0xFF262038),
-    surfaceLilacPressed = Color(0xFF302449),
-    borderLilac = Color(0xFF2B2B36),
-    borderLilacStrong = Color(0xFF454554),
-    textPrimary = Color(0xFFEEEEF5),
-    textSoft = Color(0xFFD0D0E0),
-    textSecondary = Color(0xFFB2B2C7),
-    textMuted = Color(0xFF7C7C92),
-    emeraldBg = Color(0xFF132920),
-    emeraldBorder = Color(0xFF1E4D3A),
-    amberSubtle = Color(0xFF2B2212),
-    infoAccentLight = Color(0xFF183345),
-    crimsonSubtle = Color(0xFF2E171B),
-    chartNavyBar = Color(0xFFB396FF),
-    violetInk = Color(0xFFB396FF)
+    royalCanvas = Color(0xFF101114),
+    royalWell = Color(0xFF22252D),
+    surfaceWhite = Color(0xFF181A20),
+    surfaceLilac = Color(0xFF242134),
+    surfaceLilacPressed = Color(0xFF2F2A45),
+    borderLilac = Color(0xFF2C2F38),
+    borderLilacStrong = Color(0xFF3B3F4C),
+    textPrimary = Color(0xFFF5F6FA),
+    textSoft = Color(0xFFD5D8E2),
+    textSecondary = Color(0xFF9CA0AE),
+    textMuted = Color(0xFF626777),
+    ctaBg = Color(0xFFB59AFF),
+    ctaFg = Color(0xFF1B1030),
+    emeraldInk = Color(0xFF5CE0B2),
+    emeraldBg = Color(0xFF142822),
+    emeraldBorder = Color(0xFF224D3E),
+    amberSubtle = Color(0xFF2B2214),
+    infoAccentLight = Color(0xFF182C3C),
+    crimsonInk = Color(0xFFFF7A8A),
+    crimsonSubtle = Color(0xFF2D181E),
+    chartNavyBar = Color(0xFFB59AFF),
+    violetInk = Color(0xFFB59AFF),
+    isDark = true
 )
 
-val LocalDudaColors = staticCompositionLocalOf { DarkDudaPalette }
+val LocalDudaColors = staticCompositionLocalOf { LightDudaPalette }
 
 // Dynamic Light/Dark Canvas, Surface, Border & Typography Inks
 val RoyalCanvas: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.royalCanvas
@@ -83,63 +97,71 @@ val SurfaceLilac: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.
 val SurfaceLilacPressed: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.surfaceLilacPressed
 val BorderLilac: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.borderLilac
 val BorderLilacStrong: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.borderLilacStrong
+val CtaBg: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.ctaBg
+val CtaFg: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.ctaFg
+val EmeraldInk: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.emeraldInk
+val CrimsonInk: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.crimsonInk
 
-// Obsidian Muted Amethyst & Neutral Accents
-val KineticVolt = Color(0xFF8B5CF6)           // Muted Obsidian Amethyst primary
-val KineticVoltDark = Color(0xFF7C3AED)       // High-contrast amethyst on light canvas
-val KineticCoral = Color(0xFFFBBF24)          // Muted Amber for streaks & PRs
-val KineticCyan = Color(0xFF34D399)           // Calm Emerald for workouts & cardio
-val KineticAiViolet = Color(0xFFB396FF)       // Soft Lavender for AI Coach
-val KineticCarbonInk = Color(0xFFFFFFFF)      // Crisp white onPrimary ink
+// Non-Composable static colors safe inside Canvas / DrawScope / enums
+val KineticVolt = Color(0xFF6D39CD)
+val KineticVoltDark = Color(0xFF5B2DB3)
+val KineticCoral = Color(0xFFF59E0B)
+val KineticCyan = Color(0xFF5CE0B2)
+val KineticAiViolet = Color(0xFFB59AFF)
+val KineticCarbonInk = Color(0xFFFFFFFF)
 
-val VioletDeep = Color(0xFF141418)            // Obsidian charcoal hero start
-val VioletRoyal = Color(0xFF18181D)           // Obsidian charcoal hero mid
-val VioletPrimary = KineticVolt               // Primary brand accent & CTA
-val VioletElectric = Color(0xFFB396FF)        // Soft amethyst highlight
-val VioletSoft = KineticCyan                  // Secondary calm emerald accent
-val VioletGlow = Color(0x227C3AED)            // Subtle translucent chart fill
-val HeroMuted = Color(0xFFB2B2C7)             // Muted subtitle on dark cards
-val InkWhite = Color(0xFFEEEEF5)              // Crisp off-white ink on dark surfaces
-val RoyalVioletToolbarHex = "#0E0E11"
+val VioletDeep = Color(0xFF101114)
+val VioletRoyal = Color(0xFF181A20)
+val VioletPrimary = Color(0xFF6D39CD)
+val VioletElectric = Color(0xFFB59AFF)
+val VioletSoft = KineticCyan
+val VioletGlow = Color(0x226D39CD)
+val HeroMuted: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.textSecondary
+val InkWhite = Color(0xFFFFFFFF)
+val RoyalVioletToolbarHex = "#101114"
 
-// Hero & KPI Gradients (Subtle Obsidian Charcoal)
-val RoyalHeroBrush: Brush = Brush.linearGradient(
-    colors = listOf(Color(0xFF141418), Color(0xFF18181D), Color(0xFF1E1A2B))
-)
-val VioletButtonBrush: Brush = Brush.linearGradient(
-    colors = listOf(Color(0xFF7C3AED), Color(0xFF6D28D9))
-)
-val IndigoCardBrush: Brush = Brush.linearGradient(
-    colors = listOf(Color(0xFF18181D), Color(0xFF1E1E25))
-)
-val TealCardBrush: Brush = Brush.linearGradient(
-    colors = listOf(Color(0xFF132920), Color(0xFF1A382C))
-)
+// Theme-aware Clean Surfaces (no dark obsidian block in Light Mode!)
+val RoyalHeroBrush: Brush
+    @Composable @ReadOnlyComposable get() = Brush.linearGradient(
+        colors = listOf(LocalDudaColors.current.surfaceWhite, LocalDudaColors.current.royalWell)
+    )
+val VioletButtonBrush: Brush
+    @Composable @ReadOnlyComposable get() = Brush.linearGradient(
+        colors = listOf(LocalDudaColors.current.ctaBg, LocalDudaColors.current.ctaBg)
+    )
+val IndigoCardBrush: Brush
+    @Composable @ReadOnlyComposable get() = Brush.linearGradient(
+        colors = listOf(LocalDudaColors.current.surfaceWhite, LocalDudaColors.current.royalWell)
+    )
+val TealCardBrush: Brush
+    @Composable @ReadOnlyComposable get() = Brush.linearGradient(
+        colors = listOf(LocalDudaColors.current.emeraldBg, LocalDudaColors.current.surfaceWhite)
+    )
 
 // Semantic Status & Metric Tokens
-val EmeraldSuccess = Color(0xFF80D8B8)        // M3 Mint — completed sets, active success
-val EmeraldDark = Color(0xFF1D7A5F)
+val EmeraldSuccess = Color(0xFF5CE0B2)
+val EmeraldDark = Color(0xFF067A57)
 val EmeraldBg: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.emeraldBg
 val EmeraldBorder: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.emeraldBorder
 
-val AmberWarm = KineticCoral                  // M3 Peach-Coral — streaks, PRs, warm-ups
-val AmberGold = Color(0xFFFFD180)
+val AmberWarm = KineticCoral
+val AmberGold = Color(0xFFFFB454)
 val AmberGoldSoft = Color(0xFFFFE0B2)
-val AmberDark = Color(0xFFC65A38)
+val AmberDark = Color(0xFFB45309)
 val AmberSubtle: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.amberSubtle
 
-val InfoAccent = Color(0xFF8CD3FF)            // Soft Sky Cyan — hydration & CNS readiness
+val InfoAccent = Color(0xFF38BDF8)
 val InfoAccentLight: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.infoAccentLight
 val CyanElectric = InfoAccent
 val PurpleAccent = KineticAiViolet
 
-val CrimsonRed = Color(0xFFEF4444)            // Errors, discard, fatigue alert
-val CrimsonDark = Color(0xFFDC2626)
+val CrimsonRed = Color(0xFFD92D4B)
+val CrimsonDark = Color(0xFFB91C3B)
 val CrimsonSubtle: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.crimsonSubtle
 
 // Chart Dual-Bar Palette
 val ChartNavyBar: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.chartNavyBar
-val ChartVioletBar = Color(0xFF7C3AED)
+val ChartVioletBar = Color(0xFF6D39CD)
 
 // Typography Inks (Theme-Aware High Contrast)
 val TextPrimary: Color @Composable @ReadOnlyComposable get() = LocalDudaColors.current.textPrimary
@@ -156,7 +178,7 @@ val DarkSurfaceVariant: Color @Composable @ReadOnlyComposable get() = SurfaceWhi
 val DarkSurfaceHigh: Color @Composable @ReadOnlyComposable get() = SurfaceLilac
 val DarkSurfaceElevated: Color @Composable @ReadOnlyComposable get() = SurfaceLilacPressed
 val AccentLime = VioletPrimary
-val AccentLimePressed = VioletRoyal
+val AccentLimePressed = KineticVoltDark
 val AccentLimeDark: Color @Composable @ReadOnlyComposable get() = BorderLilacStrong
 val AccentLimeSubtle: Color @Composable @ReadOnlyComposable get() = SurfaceLilac
 val AccentLimeGlow = VioletGlow

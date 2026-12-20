@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -67,8 +68,11 @@ import dev.neverpaid.health.core.designsystem.AccentLime
 import dev.neverpaid.health.core.designsystem.AccentLimeDark
 import dev.neverpaid.health.core.designsystem.AccentLimeSubtle
 import dev.neverpaid.health.core.designsystem.AmberWarm
+import dev.neverpaid.health.core.designsystem.AnimatedExerciseFramesCard
 import dev.neverpaid.health.core.designsystem.BorderLilac
 import dev.neverpaid.health.core.designsystem.CrimsonRed
+import dev.neverpaid.health.core.designsystem.CtaBg
+import dev.neverpaid.health.core.designsystem.CtaFg
 import dev.neverpaid.health.core.designsystem.DarkBackground
 import dev.neverpaid.health.core.designsystem.DarkSurface
 import dev.neverpaid.health.core.designsystem.DarkSurfaceElevated
@@ -96,6 +100,7 @@ import dev.neverpaid.health.core.designsystem.GymWhiteButton
 import dev.neverpaid.health.core.designsystem.HeroMuted
 import dev.neverpaid.health.core.designsystem.InkWhite
 import dev.neverpaid.health.core.designsystem.InteractivePlateCalculator
+import dev.neverpaid.health.core.designsystem.RestTimerFloatingBar
 import dev.neverpaid.health.core.designsystem.RoyalHeroCard
 import dev.neverpaid.health.core.designsystem.RoyalWell
 import dev.neverpaid.health.core.designsystem.SetTypeBadge
@@ -109,6 +114,7 @@ import dev.neverpaid.health.core.designsystem.VioletPrimary
 import dev.neverpaid.health.core.designsystem.localizeMuscleName
 import dev.neverpaid.health.core.i18n.LocalDudaStrings
 import dev.neverpaid.health.core.math.SetHistoryCalculator
+import dev.neverpaid.health.core.math.SimpleWorkoutMath
 import dev.neverpaid.health.core.math.StrengthCalculator
 import dev.neverpaid.health.core.mvi.CollectEffect
 import dev.neverpaid.health.core.platform.PlatformBridge
@@ -175,13 +181,14 @@ fun WorkoutRoute(
         restPresetSeconds = lastRestPresetSeconds,
         restTotalSeconds = restSheetTotalSeconds,
         onAction = viewModel::onAction,
+        onMinimize = onNavigateBack,
         onRequestFinish = {
             if (workout != null) {
                 val hasIncomplete = workout.exercises.any { ex -> ex.sets.any { !it.isCompleted } }
-                finishSheetStage = if (hasIncomplete) {
-                    FinishSheetStage.CONFIRM_INCOMPLETE
+                if (hasIncomplete) {
+                    finishSheetStage = FinishSheetStage.CONFIRM_INCOMPLETE
                 } else {
-                    FinishSheetStage.SUMMARY
+                    viewModel.onAction(WorkoutUiAction.OnFinishWorkoutClick)
                 }
             }
         },
@@ -211,12 +218,13 @@ fun WorkoutRoute(
     )
 
     if (state.showExercisePicker) {
+        val strings = LocalDudaStrings.current
         ExercisePickerBottomSheet(
             exercises = state.availableExercises,
             title = if (state.swappingExerciseId != null) {
-                "Заменить упражнение"
+                strings.workoutSwapBtn
             } else {
-                "Добавить упражнение"
+                strings.exercisePickTitle
             },
             onSelectExercise = { ex ->
                 viewModel.onAction(WorkoutUiAction.OnSelectExerciseToAdd(ex))
@@ -242,13 +250,15 @@ fun WorkoutRoute(
     if (warmupExercise != null) {
         WarmupCalculatorBottomSheet(
             isOpen = true,
-            workingWeightKg = warmupExercise?.sets?.lastOrNull { it.weightKg > 0 }?.weightKg ?: 80.0,
+            workingWeightKg = warmupExercise?.sets?.lastOrNull { it.weightKg > 0 }?.weightKg
+                ?: warmupExercise?.sets?.firstOrNull { (it.previousWeightKg ?: 0.0) > 0 }?.previousWeightKg
+                ?: 80.0,
             exerciseName = warmupExercise?.exerciseName ?: "",
             onDismiss = { warmupExercise = null },
             onApplyWarmupSets = { sets ->
-                val exId = warmupExercise?.exerciseId ?: ""
-                sets.forEach { _ ->
-                    viewModel.onAction(WorkoutUiAction.OnAddSet(exId))
+                val exId = warmupExercise?.id ?: warmupExercise?.exerciseId ?: ""
+                if (exId.isNotEmpty()) {
+                    viewModel.onAction(WorkoutUiAction.OnApplyWarmupSets(exId, sets))
                 }
                 warmupExercise = null
             }
@@ -270,10 +280,12 @@ fun WorkoutRoute(
             history = exerciseHistory,
             isKgUnit = state.isKgUnit,
             onApplyValues = { w, r ->
-                val exId = state.historySheetExerciseId ?: ""
                 val setId = state.historySheetActiveSetId ?: ""
-                if (exId.isNotEmpty() && setId.isNotEmpty()) {
-                    viewModel.onAction(WorkoutUiAction.OnApplySetValues(exId, setId, w, r))
+                val ownerExId = workout?.exercises?.find { ex -> ex.sets.any { it.id == setId } }?.id
+                    ?: state.historySheetExerciseId
+                    ?: ""
+                if (ownerExId.isNotEmpty() && setId.isNotEmpty()) {
+                    viewModel.onAction(WorkoutUiAction.OnApplySetValues(ownerExId, setId, w, r))
                 }
                 viewModel.onAction(WorkoutUiAction.OnCloseSetHistorySheet)
             },
@@ -355,7 +367,10 @@ fun WorkoutRoute(
             startTimeEpochMs = state.workoutStartTimeEpochMs,
             isKgUnit = state.isKgUnit,
             isFinishing = state.isFinishing,
-            onProceedToSummary = { finishSheetStage = FinishSheetStage.SUMMARY },
+            onProceedToSummary = {
+                finishSheetStage = null
+                viewModel.onAction(WorkoutUiAction.OnFinishWorkoutClick)
+            },
             onConfirmSave = {
                 finishSheetStage = null
                 viewModel.onAction(WorkoutUiAction.OnFinishWorkoutClick)
@@ -402,6 +417,7 @@ fun WorkoutScreen(
     restPresetSeconds: Int = 90,
     restTotalSeconds: Int = 90,
     onAction: (WorkoutUiAction) -> Unit,
+    onMinimize: () -> Unit = {},
     onRequestFinish: () -> Unit = { onAction(WorkoutUiAction.OnFinishWorkoutClick) },
     onRequestDiscard: () -> Unit = {},
     onOpenWarmup: (WorkoutExercise) -> Unit = {},
@@ -411,25 +427,11 @@ fun WorkoutScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
-    val lang = when (strings.navWorkouts) {
-        "Mashg'ulotlar" -> "uz"
-        "Workouts" -> "en"
-        else -> "ru"
-    }
+    val lang = strings.languageCode
     val workout = state.workout
-    var showAllExercises by remember(workout?.id) { mutableStateOf(false) }
-    var prevExerciseCount by remember(workout?.id) { mutableIntStateOf(workout?.exercises?.size ?: 0) }
     var showSessionNoteEditor by remember { mutableStateOf(false) }
     var sessionTitleDraft by remember(workout?.id, workout?.title) { mutableStateOf(workout?.title ?: "") }
     var sessionNotesDraft by remember(workout?.id) { mutableStateOf(workout?.notes ?: "") }
-
-    LaunchedEffect(workout?.exercises?.size) {
-        val count = workout?.exercises?.size ?: 0
-        if (count > prevExerciseCount) {
-            showAllExercises = true
-        }
-        prevExerciseCount = count
-    }
 
     var elapsedSeconds by remember(state.workoutStartTimeEpochMs) { mutableStateOf(0L) }
     LaunchedEffect(state.workoutStartTimeEpochMs, workout?.id) {
@@ -454,23 +456,17 @@ fun WorkoutScreen(
             ) {
                 GymPageHeader(
                     title = strings.navWorkouts,
-                    subtitle = "Нет активной сессии"
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                GymEmptyCard(
-                    title = "Тренировка не запущена",
-                    description = "Выберите шаблон на вкладке «Тренировки» или начните пустую сессию."
+                    subtitle = strings.noData
                 )
             }
         }
         return
     }
 
-    val totalVolumeKg = remember(workout) {
-        workout.exercises.sumOf { ex ->
-            ex.sets.filter { it.isCompleted }.sumOf { it.weightKg * it.reps }
-        }
+    val workoutMathSummary = remember(workout, elapsedSeconds) {
+        SimpleWorkoutMath.summarizeWorkout(workout.exercises, elapsedSeconds)
     }
+    val totalVolumeKg = workoutMathSummary.totalVolumeKg
     val totalSetsCount = remember(workout) {
         workout.exercises.sumOf { it.sets.size }
     }
@@ -485,240 +481,177 @@ fun WorkoutScreen(
 
     val displayTotalVolume = if (state.isKgUnit) totalVolumeKg else StrengthCalculator.kgToLbs(totalVolumeKg)
     val unitLabel = if (state.isKgUnit) strings.unitKg else strings.unitLbs
-
-    val visibleExercises = if (showAllExercises || workout.exercises.size <= 2) {
-        workout.exercises
-    } else {
-        workout.exercises.take(2)
+    val volumeOrCardioLabel = when {
+        totalVolumeKg > 0.0 && workoutMathSummary.cardioMinutes > 0.0 -> {
+            "${formatRoundedInt(displayTotalVolume)} $unitLabel · ${formatCleanWeight(workoutMathSummary.cardioMinutes)} ${strings.unitMin}"
+        }
+        workoutMathSummary.cardioDistanceKm > 0.0 || workoutMathSummary.cardioMinutes > 0.0 -> {
+            val kmPart = if (workoutMathSummary.cardioDistanceKm > 0.0) "${formatCleanWeight(workoutMathSummary.cardioDistanceKm)} ${strings.unitKm} · " else ""
+            "$kmPart${formatCleanWeight(workoutMathSummary.cardioMinutes)} ${strings.unitMin}"
+        }
+        else -> "${formatRoundedInt(displayTotalVolume)} $unitLabel"
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = DarkBackground
+        containerColor = DarkBackground,
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DarkSurface)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DarkSurfaceHigh)
+                            .clickable(onClick = onMinimize)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "⌄ ${strings.commonMinimize}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                            maxLines = 1
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Text(
+                        text = workout.title.ifBlank { strings.navWorkouts },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showSessionNoteEditor = !showSessionNoteEditor }
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CtaBg)
+                            .clickable(onClick = onRequestFinish)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = strings.workoutFinish,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CtaFg,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "⏱ ${formatElapsedShort(elapsedSeconds)} · $completedSetsCount/$totalSetsCount · $volumeOrCardioLabel",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (workout.notes.isNotBlank()) "${strings.workoutNoteBtn} •" else strings.workoutNoteBtn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showSessionNoteEditor || workout.notes.isNotBlank()) AccentLime else TextSecondary,
+                            modifier = Modifier.clickable { showSessionNoteEditor = !showSessionNoteEditor }
+                        )
+                        Text(
+                            text = strings.workoutDiscard,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = CrimsonRed,
+                            modifier = Modifier.clickable(onClick = onRequestDiscard)
+                        )
+                    }
+                }
+
+                GymProgressBar(
+                    progress = setsProgress,
+                    heightDp = 3,
+                    color = EmeraldSuccess,
+                    trackColor = BorderLilac
+                )
+            }
+        },
+        bottomBar = {
+            if (state.isRestTimerActive && state.restTimerSecondsRemaining > 0) {
+                RestTimerFloatingBar(
+                    secondsRemaining = state.restTimerSecondsRemaining,
+                    totalSeconds = restTotalSeconds.coerceAtLeast(15),
+                    onAddSeconds = { onAction(WorkoutUiAction.OnRestTimerAddSeconds(it)) },
+                    onSkip = { onAction(WorkoutUiAction.OnRestTimerSkip) }
+                )
+            }
+        }
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
             contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                top = 8.dp,
-                bottom = 110.dp
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = 96.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top workout header card: Royal Violet Hero Card with clean bold workout title,
-            // big heavy tabular live elapsed timer, emerald progress bar, and crisp white actions
-            item(key = "session_summary_card", contentType = "summary") {
-                RoyalHeroCard(bottomExtraPadding = 20.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { showSessionNoteEditor = !showSessionNoteEditor }
-                        ) {
-                            Text(
-                                text = workout.title.ifBlank {
-                                    when (lang) {
-                                        "uz" -> "Erkin mashg'ulot"
-                                        "en" -> "Freestyle Workout"
-                                        else -> "Свободная тренировка"
-                                    }
-                                },
-                                fontSize = 23.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = (-0.6).sp,
-                                lineHeight = 27.sp,
-                                color = InkWhite,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = when {
-                                    showSessionNoteEditor -> when (lang) {
-                                        "uz" -> "Yopish"
-                                        "en" -> "Hide editor"
-                                        else -> "Скрыть название"
-                                    }
-                                    else -> when (lang) {
-                                        "uz" -> "Nomini o'zgartirish"
-                                        "en" -> "Edit title & notes"
-                                        else -> "Изменить название"
-                                    }
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HeroMuted
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Text(
-                            text = formatElapsedShort(elapsedSeconds),
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-1.2).sp,
-                            color = InkWhite,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-
-                    // Emerald progress bar of completed sets + compact live stats strip
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+            if (showSessionNoteEditor || workout.notes.isNotBlank()) {
+                item(key = "session_notes_editor", contentType = "notes") {
+                    GymCard {
+                        if (showSessionNoteEditor) {
                             Text(
                                 text = when (lang) {
-                                    "uz" -> "$completedSetsCount / $totalSetsCount yondashuv · ${workout.exercises.size} mashq"
-                                    "en" -> "$completedSetsCount of $totalSetsCount sets · ${workout.exercises.size} ex."
-                                    else -> "$completedSetsCount из $totalSetsCount подходов · ${workout.exercises.size} упр."
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HeroMuted,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                            Text(
-                                text = "${formatRoundedInt(displayTotalVolume)} $unitLabel",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Black,
-                                color = InkWhite,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
-                        GymProgressBar(
-                            progress = setsProgress,
-                            heightDp = 7,
-                            color = EmeraldSuccess,
-                            trackColor = InkWhite.copy(alpha = 0.22f)
-                        )
-                    }
-
-                    // Primary crisp white Finish pill, translucent Comment & quiet Discard pills
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(InkWhite)
-                                .clickable(onClick = onRequestFinish),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.workoutFinish,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = VioletPrimary,
-                                maxLines = 1
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (workout.notes.isNotBlank() || showSessionNoteEditor) {
-                                        InkWhite.copy(alpha = 0.24f)
-                                    } else {
-                                        InkWhite.copy(alpha = 0.14f)
-                                    }
-                                )
-                                .clickable { showSessionNoteEditor = !showSessionNoteEditor }
-                                .padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = when (lang) {
-                                    "uz" -> if (workout.notes.isNotBlank()) "Izoh •" else "Izoh"
-                                    "en" -> if (workout.notes.isNotBlank()) "Note •" else "Note"
-                                    else -> if (workout.notes.isNotBlank()) "Коммент •" else "Коммент"
+                                    "uz" -> "Mashg'ulot nomi va izohi"
+                                    "en" -> "Workout title & notes"
+                                    else -> "Название и заметка к тренировке"
                                 },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = InkWhite,
-                                maxLines = 1
+                                color = TextSecondary
                             )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(InkWhite.copy(alpha = 0.10f))
-                                .clickable(onClick = onRequestDiscard)
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.workoutDiscard,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = HeroMuted,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    if (workout.notes.isNotBlank() && !showSessionNoteEditor) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(InkWhite.copy(alpha = 0.14f))
-                                .clickable { showSessionNoteEditor = true }
-                                .padding(12.dp)
-                        ) {
-                            Text(
-                                text = when (lang) {
-                                    "uz" -> "Mashg'ulot izohi"
-                                    "en" -> "Workout note"
-                                    else -> "Комментарий к тренировке"
+                            GymTextField(
+                                value = sessionTitleDraft,
+                                onValueChange = {
+                                    sessionTitleDraft = it
+                                    onAction(WorkoutUiAction.OnUpdateWorkoutTitle(it))
                                 },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = HeroMuted
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = workout.notes,
-                                fontSize = 13.sp,
-                                color = InkWhite
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(visible = showSessionNoteEditor) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(SurfaceWhite)
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = when (lang) {
-                                    "uz" -> "Mashg'ulot izohi"
-                                    "en" -> "Workout notes"
-                                    else -> "Комментарий к тренировке"
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = VioletPrimary
+                                placeholder = "Push Hypertrophy",
+                                singleLine = true
                             )
                             GymTextField(
                                 value = sessionNotesDraft,
@@ -729,114 +662,18 @@ fun WorkoutScreen(
                                 placeholder = when (lang) {
                                     "uz" -> "Holat, ishchi og'irliklar, eslatma..."
                                     "en" -> "Feeling, working weights, cue for next time..."
-                                    else -> "Самочувствие, рабочие веса, заметка на следующий раз..."
+                                    else -> "Самочувствие, рабочие веса, заметка..."
                                 },
                                 singleLine = false
                             )
+                        } else {
                             Text(
-                                text = when (lang) {
-                                    "uz" -> "Mashg'ulot nomi"
-                                    "en" -> "Workout title"
-                                    else -> "Название тренировки"
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextSecondary
-                            )
-                            GymTextField(
-                                value = sessionTitleDraft,
-                                onValueChange = {
-                                    sessionTitleDraft = it
-                                    onAction(WorkoutUiAction.OnUpdateWorkoutTitle(it))
-                                },
-                                placeholder = "Push Hypertrophy"
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Inline Active Rest Card when countdown runs
-            if (state.isRestTimerActive && state.restTimerSecondsRemaining > 0) {
-                item(key = "active_rest_card", contentType = "rest") {
-                    val lastCompleted = remember(workout) { findLastCompletedSetInfo(workout) }
-                    GymCard(backgroundColor = DarkSurfaceElevated) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                GymKicker(text = "Отдых")
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Время восстановиться",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                            }
-                            Text(
-                                text = formatCountdown(state.restTimerSecondsRemaining),
-                                fontSize = 36.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = (-1).sp,
-                                color = AccentLime,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
-
-                        val progress = (state.restTimerSecondsRemaining.toFloat() / restTotalSeconds.coerceAtLeast(1).toFloat())
-                            .coerceIn(0f, 1f)
-                        GymProgressBar(
-                            progress = progress,
-                            heightDp = 6,
-                            color = AccentLime
-                        )
-
-                        if (lastCompleted != null) {
-                            val lw = if (state.isKgUnit) lastCompleted.weightKg else StrengthCalculator.kgToLbs(lastCompleted.weightKg)
-                            Text(
-                                text = "${lastCompleted.exerciseName} · ${formatCleanWeight(lw)} $unitLabel × ${lastCompleted.reps}",
+                                text = workout.notes,
                                 fontSize = 13.sp,
                                 color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            WorkoutUtilityChip(
-                                text = "−15с",
-                                onClick = { onAction(WorkoutUiAction.OnRestTimerAddSeconds(-15)) },
-                                backgroundColor = DarkSurface,
-                                textColor = TextPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            WorkoutUtilityChip(
-                                text = "+30с",
-                                onClick = { onAction(WorkoutUiAction.OnRestTimerAddSeconds(30)) },
-                                backgroundColor = DarkSurface,
-                                textColor = TextPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            WorkoutUtilityChip(
-                                text = formatCountdown(restPresetSeconds),
-                                onClick = onCycleRestPreset,
-                                backgroundColor = DarkSurface,
-                                textColor = TextSecondary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            WorkoutUtilityChip(
-                                text = "Сброс",
-                                onClick = { onAction(WorkoutUiAction.OnRestTimerSkip) },
-                                backgroundColor = AccentLime,
-                                textColor = GymInkOnLight,
-                                modifier = Modifier.weight(1.1f)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showSessionNoteEditor = true }
                             )
                         }
                     }
@@ -846,15 +683,23 @@ fun WorkoutScreen(
             if (workout.exercises.isEmpty()) {
                 item(key = "empty_exercises_card", contentType = "empty") {
                     GymEmptyCard(
-                        title = "Упражнений пока нет",
-                        description = "Добавьте упражнения из каталога, чтобы начать фиксировать подходы и тоннаж.",
+                        title = when (lang) {
+                            "uz" -> "Hozircha mashqlar yo'q"
+                            "en" -> "No exercises yet"
+                            else -> "Упражнений пока нет"
+                        },
+                        description = when (lang) {
+                            "uz" -> "Yondashuvlarni yozish uchun katalogdan mashq qo'shing."
+                            "en" -> "Add exercises from the catalog to start logging sets."
+                            else -> "Добавьте упражнения из каталога, чтобы начать фиксировать подходы."
+                        },
                         primaryActionLabel = strings.workoutAddExercise,
                         onPrimaryAction = { onAction(WorkoutUiAction.OnOpenExercisePicker) }
                     )
                 }
             } else {
                 itemsIndexed(
-                    items = visibleExercises,
+                    items = workout.exercises,
                     key = { idx, ex -> "${ex.id}_$idx" },
                     contentType = { _, _ -> "exercise_card" }
                 ) { _, exercise ->
@@ -878,12 +723,13 @@ fun WorkoutScreen(
                         isKgUnit = state.isKgUnit,
                         restPresetSeconds = restPresetSeconds,
                         onInspect = { onAction(WorkoutUiAction.OnInspectExercise(exercise.exercise)) },
-                        onSwap = { onAction(WorkoutUiAction.OnOpenSwapExercisePicker(exercise.exerciseId)) },
-                        onRemove = { onAction(WorkoutUiAction.OnRemoveExercise(exercise.exerciseId)) },
-                        onUpdateNotes = { notes -> onAction(WorkoutUiAction.OnUpdateExerciseNotes(exercise.exerciseId, notes)) },
-                        onUpdateWeight = { setId, wKg -> onAction(WorkoutUiAction.OnUpdateWeight(exercise.exerciseId, setId, wKg)) },
-                        onUpdateReps = { setId, reps -> onAction(WorkoutUiAction.OnUpdateReps(exercise.exerciseId, setId, reps)) },
-                        onApplyPrevious = { setId -> onAction(WorkoutUiAction.OnApplyPreviousSet(exercise.exerciseId, setId)) },
+                        onSwap = { onAction(WorkoutUiAction.OnOpenSwapExercisePicker(exercise.id)) },
+                        onRemove = { onAction(WorkoutUiAction.OnRemoveExercise(exercise.id)) },
+                        onUpdateNotes = { notes -> onAction(WorkoutUiAction.OnUpdateExerciseNotes(exercise.id, notes)) },
+                        onUpdateWeight = { setId, wKg -> onAction(WorkoutUiAction.OnUpdateWeight(exercise.id, setId, wKg)) },
+                        onUpdateReps = { setId, reps -> onAction(WorkoutUiAction.OnUpdateReps(exercise.id, setId, reps)) },
+                        onUpdateDurationSec = { setId, sec -> onAction(WorkoutUiAction.OnUpdateDurationSeconds(exercise.id, setId, sec)) },
+                        onApplyPrevious = { setId -> onAction(WorkoutUiAction.OnApplyPreviousSet(exercise.id, setId)) },
                         onOpenSetHistory = { setNumber, setId ->
                             onAction(
                                 WorkoutUiAction.OnOpenSetHistorySheet(
@@ -894,53 +740,19 @@ fun WorkoutScreen(
                                 )
                             )
                         },
-                        onToggleSetComplete = { setId -> onAction(WorkoutUiAction.OnToggleSetComplete(exercise.exerciseId, setId)) },
-                        onToggleSetType = { setId -> onAction(WorkoutUiAction.OnToggleSetType(exercise.exerciseId, setId)) },
-                        onAddSet = { onAction(WorkoutUiAction.OnAddSet(exercise.exerciseId)) },
-                        onDeleteSet = { setId -> onAction(WorkoutUiAction.OnDeleteSet(exercise.exerciseId, setId)) },
+                        onToggleSetComplete = { setId -> onAction(WorkoutUiAction.OnToggleSetComplete(exercise.id, setId)) },
+                        onToggleSetType = { setId -> onAction(WorkoutUiAction.OnToggleSetType(exercise.id, setId)) },
+                        onAddSet = { onAction(WorkoutUiAction.OnAddSet(exercise.id)) },
+                        onDeleteSet = { setId -> onAction(WorkoutUiAction.OnDeleteSet(exercise.id, setId)) },
                         onOpenWarmup = { onOpenWarmup(exercise) },
-                        onOpenPlates = { setId, wKg -> onOpenPlates(exercise.exerciseId, setId, wKg) },
+                        onOpenPlates = { setId, wKg -> onOpenPlates(exercise.id, setId, wKg) },
                         onOpenRest = { onStartOrOpenRest(restPresetSeconds) }
                     )
                 }
 
-                if (workout.exercises.size > 2 && !showAllExercises) {
-                    val remaining = workout.exercises.size - 2
-                    item(key = "show_more_card", contentType = "show_more") {
-                        GymCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Ещё $remaining упр.",
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = TextPrimary
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Откройте весь список сессии",
-                                        fontSize = 13.sp,
-                                        color = TextSecondary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                GymOutlineButton(
-                                    text = "Показать ($remaining)",
-                                    onClick = { showAllExercises = true },
-                                    textColor = AccentLime
-                                )
-                            }
-                        }
-                    }
-                }
-
                 item(key = "add_exercise_footer", contentType = "footer") {
                     GymOutlineButton(
-                        text = "+ ${strings.workoutAddExercise}",
+                        text = strings.workoutAddExercise,
                         onClick = { onAction(WorkoutUiAction.OnOpenExercisePicker) },
                         fillWidth = true,
                         textColor = AccentLime
@@ -965,6 +777,7 @@ private fun WorkoutExerciseCard(
     onUpdateNotes: (String) -> Unit,
     onUpdateWeight: (String, Double) -> Unit,
     onUpdateReps: (String, Int) -> Unit,
+    onUpdateDurationSec: (String, Int) -> Unit,
     onApplyPrevious: (String) -> Unit,
     onOpenSetHistory: (Int, String) -> Unit,
     onToggleSetComplete: (String) -> Unit,
@@ -976,9 +789,23 @@ private fun WorkoutExerciseCard(
     onOpenRest: () -> Unit
 ) {
     val strings = LocalDudaStrings.current
+    val lang = strings.languageCode
     val unitLabel = if (isKgUnit) strings.unitKg else strings.unitLbs
 
-    val exerciseHistory = remember(workoutHistory, exercise.exerciseId) {
+    val isDurationOnly = remember(exercise.exerciseName, exercise.measurementType) {
+        SimpleWorkoutMath.isDurationOnlyExercise(exercise.exerciseName, exercise.measurementType)
+    }
+    val isCardio = remember(exercise.exerciseName, exercise.measurementType, isDurationOnly) {
+        !isDurationOnly && SimpleWorkoutMath.isCardioOrDurationExercise(exercise.exerciseName, exercise.measurementType)
+    }
+    val isBodyweight = remember(exercise.equipment, exercise.measurementType, isDurationOnly, isCardio) {
+        !isDurationOnly && !isCardio && SimpleWorkoutMath.isBodyweightExercise(exercise.equipment, exercise.measurementType)
+    }
+    val supportsPlates = remember(exercise.equipment, exercise.measurementType) {
+        SimpleWorkoutMath.isBarbellPlateEligible(exercise.equipment, exercise.measurementType)
+    }
+
+    val exerciseHistory = remember(workoutHistory, exercise.exerciseId, exercise.exerciseName) {
         SetHistoryCalculator.extractExerciseHistory(
             workouts = workoutHistory,
             exerciseId = exercise.exerciseId,
@@ -1003,21 +830,24 @@ private fun WorkoutExerciseCard(
 
     var noteExpanded by remember { mutableStateOf(exercise.notes.isNotBlank()) }
     var editingNotes by remember { mutableStateOf(false) }
+    var motionExpanded by remember { mutableStateOf(false) }
     var actionsExpanded by remember { mutableStateOf(false) }
     var noteDraft by remember(exercise.id, exercise.notes) { mutableStateOf(exercise.notes) }
 
-    val muscleLabel = localizeMuscleName(exercise.primaryMuscleGroup)
+    val muscleLabel = localizeMuscleName(exercise.primaryMuscleGroup, lang)
     val plateWeightKg = activeSet?.weightKg?.takeIf { it > 0 }
         ?: exercise.sets.lastOrNull { it.weightKg > 0 }?.weightKg
         ?: 60.0
-    val supportsPlates = exercise.equipment.lowercase() in setOf("barbell", "ez_bar", "smith_machine", "machine")
+    val plateHint = if (supportsPlates && isKgUnit && (activeSet?.weightKg ?: 0.0) >= 20.0) {
+        SetHistoryCalculator.formatPlateBreakdown(activeSet?.weightKg ?: 0.0)
+    } else null
 
     GymCard {
-        // 1. Clean Exercise Header: ExerciseThumbnail (MD) + bold exercise name + muted muscle label + single-line PR/technique link
+        // 1. Clean Exercise Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ExerciseThumbnail(
                 exerciseName = exercise.exerciseName.ifBlank { exercise.exercise.name },
@@ -1025,7 +855,8 @@ private fun WorkoutExerciseCard(
                 exerciseId = exercise.exerciseId,
                 fallbackMuscle = exercise.primaryMuscleGroup,
                 size = ExerciseThumbnailSize.MD,
-                onClick = onInspect
+                animate = motionExpanded,
+                onClick = { motionExpanded = !motionExpanded }
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -1033,38 +864,51 @@ private fun WorkoutExerciseCard(
             ) {
                 Text(
                     text = exercise.exerciseName.ifBlank { exercise.exercise.name },
-                    fontSize = 19.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.4).sp,
-                    lineHeight = 23.sp,
+                    lineHeight = 22.sp,
                     color = TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(onClick = onInspect)
                 )
                 Text(
-                    text = muscleLabel,
-                    fontSize = 13.sp,
+                    text = buildString {
+                        append(muscleLabel)
+                        if (plateHint != null) {
+                            append(" · ")
+                            append(plateHint)
+                        }
+                    },
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = TextMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (prRecord != null) {
-                    val prW = if (isKgUnit) prRecord.weightKg else StrengthCalculator.kgToLbs(prRecord.weightKg)
+                    val prText = if (prRecord.weightKg > 0.0) {
+                        val prW = if (isKgUnit) prRecord.weightKg else StrengthCalculator.kgToLbs(prRecord.weightKg)
+                        "PR ${formatCleanWeight(prW)} $unitLabel × ${prRecord.reps} · ${strings.workoutHistoryLink}"
+                    } else {
+                        "PR BW × ${prRecord.reps} · ${strings.workoutHistoryLink}"
+                    }
                     Text(
-                        text = "Рекорд ${formatCleanWeight(prW)} $unitLabel × ${prRecord.reps} · Техника →",
+                        text = prText,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = AmberWarm,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.clickable(onClick = onInspect)
+                        modifier = Modifier.clickable {
+                            onOpenSetHistory(activeSet?.setNumber ?: 1, activeSet?.id ?: "")
+                        }
                     )
                 } else {
                     Text(
-                        text = "Техника и инструкции →",
+                        text = "${strings.exerciseTechniqueLabel} →",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextSecondary,
@@ -1076,14 +920,47 @@ private fun WorkoutExerciseCard(
             }
         }
 
-        // 2. Minimalist Secondary Actions Strip ([Comment] + [...] utility toggle)
-        Row(
+        // 2. Minimalist Secondary Actions Strip + 1-Tap Take Previous Chip
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (activeSet != null &&
+                !activeSet.isCompleted &&
+                activeSet.weightKg == 0.0 &&
+                activeSet.previousWeightKg != null &&
+                activeSet.previousReps != null &&
+                (activeSet.previousWeightKg > 0.0 || isBodyweight)
+            ) {
+                val prevWDisp = if (isKgUnit) activeSet.previousWeightKg else StrengthCalculator.kgToLbs(activeSet.previousWeightKg)
+                val chipLabel = if (activeSet.previousWeightKg > 0.0) {
+                    "${strings.workoutTakePrevPrefix} ${formatCleanWeight(prevWDisp)} × ${activeSet.previousReps}"
+                } else {
+                    "${strings.workoutTakePrevPrefix} BW × ${activeSet.previousReps}"
+                }
+                WorkoutUtilityChip(
+                    text = chipLabel,
+                    onClick = { onApplyPrevious(activeSet.id) },
+                    backgroundColor = AccentLimeSubtle,
+                    textColor = AccentLime
+                )
+            }
+
+            val motionChipLabel = when (lang) {
+                "uz" -> "⇄ Harakat"
+                "en" -> "⇄ Motion"
+                else -> "⇄ Движение"
+            }
             WorkoutUtilityChip(
-                text = if (exercise.notes.isNotBlank() || !previousNote.isNullOrBlank()) "Комментарий •" else "Комментарий",
+                text = motionChipLabel,
+                onClick = { motionExpanded = !motionExpanded },
+                backgroundColor = if (motionExpanded) AccentLimeSubtle else DarkSurfaceHigh,
+                textColor = if (motionExpanded) AccentLime else TextSecondary
+            )
+
+            WorkoutUtilityChip(
+                text = if (exercise.notes.isNotBlank() || !previousNote.isNullOrBlank()) "${strings.workoutNoteBtn} •" else strings.workoutNoteBtn,
                 onClick = {
                     noteExpanded = true
                     editingNotes = !editingNotes
@@ -1092,11 +969,30 @@ private fun WorkoutExerciseCard(
                 textColor = if (exercise.notes.isNotBlank() || !previousNote.isNullOrBlank() || editingNotes) AccentLime else TextSecondary
             )
             WorkoutUtilityChip(
-                text = if (actionsExpanded) "Скрыть ▴" else "Ещё ···",
+                text = if (actionsExpanded) "▴" else "···",
                 onClick = { actionsExpanded = !actionsExpanded },
                 backgroundColor = if (actionsExpanded) AccentLimeSubtle else DarkSurfaceHigh,
                 textColor = if (actionsExpanded) AccentLime else TextSecondary
             )
+        }
+
+        AnimatedVisibility(visible = motionExpanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnimatedExerciseFramesCard(
+                    exerciseName = exercise.exerciseName.ifBlank { exercise.exercise.name },
+                    sourceId = exercise.exercise.sourceId,
+                    exerciseId = exercise.exerciseId,
+                    primaryMuscle = exercise.primaryMuscleGroup,
+                    lang = lang
+                )
+                Text(
+                    text = "${strings.exerciseTechniqueLabel} →",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AccentLime,
+                    modifier = Modifier.clickable(onClick = onInspect)
+                )
+            }
         }
 
         AnimatedVisibility(visible = actionsExpanded) {
@@ -1105,17 +1001,19 @@ private fun WorkoutExerciseCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                WorkoutUtilityChip(
-                    text = "Разминка",
-                    onClick = {
-                        actionsExpanded = false
-                        onOpenWarmup()
-                    },
-                    textColor = TextSecondary
-                )
+                if (!isDurationOnly && !isCardio) {
+                    WorkoutUtilityChip(
+                        text = strings.workoutWarmupBtn,
+                        onClick = {
+                            actionsExpanded = false
+                            onOpenWarmup()
+                        },
+                        textColor = TextSecondary
+                    )
+                }
                 if (supportsPlates) {
                     WorkoutUtilityChip(
-                        text = "Блины",
+                        text = strings.workoutPlatesBtn,
                         onClick = {
                             actionsExpanded = false
                             onOpenPlates(activeSet?.id ?: "", plateWeightKg)
@@ -1124,7 +1022,7 @@ private fun WorkoutExerciseCard(
                     )
                 }
                 WorkoutUtilityChip(
-                    text = "Заменить",
+                    text = strings.workoutSwapBtn,
                     onClick = {
                         actionsExpanded = false
                         onSwap()
@@ -1132,7 +1030,7 @@ private fun WorkoutExerciseCard(
                     textColor = TextSecondary
                 )
                 WorkoutUtilityChip(
-                    text = "Убрать",
+                    text = strings.workoutRemoveExerciseBtn,
                     onClick = {
                         actionsExpanded = false
                         onRemove()
@@ -1147,7 +1045,7 @@ private fun WorkoutExerciseCard(
             GymInnerWell {
                 if (!previousNote.isNullOrBlank()) {
                     Text(
-                        text = "Комментарий с прошлой тренировки",
+                        text = strings.workoutLastTimePrefix,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = AmberWarm
@@ -1163,23 +1061,12 @@ private fun WorkoutExerciseCard(
                         Spacer(modifier = Modifier.height(10.dp))
                         GymDivider()
                         Spacer(modifier = Modifier.height(10.dp))
-                    } else {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        WorkoutUtilityChip(
-                            text = "Оставить комментарий на следующую тренировку",
-                            onClick = {
-                                noteExpanded = true
-                                editingNotes = true
-                            },
-                            backgroundColor = GymWell,
-                            textColor = AccentLime
-                        )
                     }
                 }
 
                 if (exercise.notes.isNotBlank() || editingNotes) {
                     Text(
-                        text = "Комментарий к упражнению",
+                        text = strings.workoutNoteBtn,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = AccentLime
@@ -1192,7 +1079,11 @@ private fun WorkoutExerciseCard(
                                 noteDraft = it
                                 onUpdateNotes(it)
                             },
-                            placeholder = "Пауза 1 сек в нижней точке, лопатки сведены...",
+                            placeholder = when (lang) {
+                                "uz" -> "Texnika yoki og'irlik eslatmasi..."
+                                "en" -> "Cue or working weight note..."
+                                else -> "Пауза 1 сек в нижней точке, лопатки сведены..."
+                            },
                             singleLine = false
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -1225,13 +1116,13 @@ private fun WorkoutExerciseCard(
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             WorkoutUtilityChip(
-                                text = if (noteExpanded) "Свернуть" else "Показать",
+                                text = if (noteExpanded) strings.commonMinimize else strings.commonExpand,
                                 onClick = { noteExpanded = !noteExpanded },
                                 backgroundColor = GymWell,
                                 textColor = TextSecondary
                             )
                             WorkoutUtilityChip(
-                                text = "Изменить",
+                                text = strings.commonEdit,
                                 onClick = {
                                     noteExpanded = true
                                     editingNotes = true
@@ -1245,7 +1136,7 @@ private fun WorkoutExerciseCard(
             }
         }
 
-        // 3. Sets Table (SET / ПРЕД / КГ / ПОВТ / ✓)
+        // 3. Measurement-Type-Aware Sets Table
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier
@@ -1255,40 +1146,57 @@ private fun WorkoutExerciseCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "SET",
+                    text = strings.workoutColSet,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = 0.4.sp,
                     color = TextMuted,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.width(36.dp)
                 )
                 Text(
-                    text = "ПРЕД",
+                    text = strings.workoutColPrev,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = 0.4.sp,
                     color = TextMuted,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(0.95f)
                 )
+                if (!isDurationOnly) {
+                    val firstColHeader = when {
+                        isCardio -> strings.workoutColDistanceKm
+                        isBodyweight -> strings.workoutColExtraWeightKg
+                        isKgUnit -> strings.workoutColWeightKg
+                        else -> strings.workoutColWeightLbs
+                    }
+                    Text(
+                        text = firstColHeader,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.2.sp,
+                        color = TextMuted,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                val secondColHeader = when {
+                    isDurationOnly -> strings.workoutColDurationSec
+                    isCardio -> strings.workoutColDurationMin
+                    else -> strings.workoutColRepsLabel
+                }
                 Text(
-                    text = unitLabel.uppercase(),
+                    text = secondColHeader,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = 0.2.sp,
                     color = TextMuted,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "ПОВТ",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
-                    color = TextMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(0.9f)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(if (isDurationOnly) 1.3f else 0.9f)
                 )
                 Box(
                     modifier = Modifier.width(38.dp),
@@ -1308,13 +1216,18 @@ private fun WorkoutExerciseCard(
                     set = set,
                     isSelected = set.id == activeSet?.id,
                     isKgUnit = isKgUnit,
+                    isDurationOnly = isDurationOnly,
+                    isCardio = isCardio,
+                    isBodyweight = isBodyweight,
                     onSelectSet = { selectedSetId = set.id },
                     onToggleSetType = {
                         selectedSetId = set.id
                         onToggleSetType(set.id)
                     },
                     onUpdateWeight = { onUpdateWeight(set.id, it) },
-                    onUpdateReps = { onUpdateReps(set.id, it) },
+                    onUpdateReps = {
+                        if (isDurationOnly) onUpdateDurationSec(set.id, it) else onUpdateReps(set.id, it)
+                    },
                     onApplyPrevious = { onApplyPrevious(set.id) },
                     onOpenHistory = {
                         selectedSetId = set.id
@@ -1323,10 +1236,14 @@ private fun WorkoutExerciseCard(
                     onToggleComplete = {
                         selectedSetId = set.id
                         if (!set.isCompleted) {
-                            val isNewPr = prRecord != null &&
-                                set.weightKg > 0 &&
-                                set.reps > 0 &&
-                                ((StrengthCalculator.calculateE1RM(set.weightKg, set.reps) ?: 0.0) > prRecord.e1rmKg)
+                            val effectiveW = if (!isDurationOnly && !isBodyweight && set.weightKg == 0.0 && (set.previousWeightKg ?: 0.0) > 0.0) {
+                                set.previousWeightKg!!
+                            } else set.weightKg
+                            val effectiveR = if (set.reps == 0 && (set.previousReps ?: 0) > 0) set.previousReps!! else set.reps
+                            val isNewPr = !isDurationOnly && !isCardio && prRecord != null &&
+                                effectiveW > 0 &&
+                                effectiveR > 0 &&
+                                ((StrengthCalculator.calculateE1RM(effectiveW, effectiveR) ?: 0.0) > prRecord.e1rmKg)
                             if (isNewPr) {
                                 AthleteSoundManager.playPersonalRecordFanfare()
                             } else {
@@ -1343,7 +1260,11 @@ private fun WorkoutExerciseCard(
         // Active Set Quick Controls (Set Type, Quick Reps, History, Delete Set)
         if (activeSet != null) {
             val setTypeOrder = listOf("normal", "warmup", "drop", "failure")
-            val setTypeLabels = listOf("Обычный", "Разминка", "Дроп", "Отказ")
+            val setTypeLabels = when (lang) {
+                "uz" -> listOf("Oddiy", "Chigalyozdi", "Drop", "Otkaz")
+                "en" -> listOf("Normal", "Warmup", "Drop", "Failure")
+                else -> listOf("Обычный", "Разминка", "Дроп", "Отказ")
+            }
             val currentIdx = setTypeOrder.indexOf(activeSet.setType).coerceAtLeast(0)
 
             Column(
@@ -1360,7 +1281,7 @@ private fun WorkoutExerciseCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Подход #${activeSet.setNumber}",
+                        text = "#${activeSet.setNumber}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary
@@ -1370,7 +1291,7 @@ private fun WorkoutExerciseCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "История подхода",
+                            text = strings.workoutHistoryLink,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = AccentLime,
@@ -1380,7 +1301,7 @@ private fun WorkoutExerciseCard(
                         )
                         if (exercise.sets.size > 1) {
                             Text(
-                                text = "Удалить",
+                                text = strings.delete,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = CrimsonRed,
@@ -1408,11 +1329,21 @@ private fun WorkoutExerciseCard(
                             textColor = if (isTypeSelected) GymInkOnLight else TextSecondary
                         )
                     }
-                    listOf(8, 6, 4).forEach { repsPreset ->
-                        val isPresetSelected = activeSet.reps == repsPreset
+                    val presets = if (isDurationOnly) listOf(30, 45, 60) else if (isCardio) listOf(10, 20, 30) else listOf(10, 8, 6)
+                    presets.forEach { preset ->
+                        val activeVal = if (isDurationOnly) (activeSet.durationSeconds ?: activeSet.reps) else activeSet.reps
+                        val isPresetSelected = activeVal == preset
+                        val suffix = when {
+                            isDurationOnly -> strings.unitSec
+                            isCardio -> strings.unitMin
+                            else -> "×"
+                        }
                         WorkoutUtilityChip(
-                            text = "${repsPreset}×",
-                            onClick = { onUpdateReps(activeSet.id, repsPreset) },
+                            text = "$preset$suffix",
+                            onClick = {
+                                if (isDurationOnly) onUpdateDurationSec(activeSet.id, preset)
+                                else onUpdateReps(activeSet.id, preset)
+                            },
                             backgroundColor = if (isPresetSelected) AccentLimeSubtle else DarkSurfaceHigh,
                             textColor = if (isPresetSelected) AccentLime else TextMuted
                         )
@@ -1428,13 +1359,13 @@ private fun WorkoutExerciseCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             GymOutlineButton(
-                text = "+ Подход",
+                text = strings.workoutAddSet,
                 onClick = onAddSet,
                 textColor = AccentLime,
                 modifier = Modifier.weight(1f)
             )
             GymOutlineButton(
-                text = "Отдых ${formatCountdown(restPresetSeconds)}",
+                text = "${strings.focusRestLabel} ${formatCountdown(restPresetSeconds)}",
                 onClick = onOpenRest,
                 textColor = TextSecondary
             )
@@ -1447,6 +1378,9 @@ private fun WorkoutSetRow(
     set: WorkoutSet,
     isSelected: Boolean,
     isKgUnit: Boolean,
+    isDurationOnly: Boolean = false,
+    isCardio: Boolean = false,
+    isBodyweight: Boolean = false,
     onSelectSet: () -> Unit,
     onToggleSetType: () -> Unit,
     onUpdateWeight: (Double) -> Unit,
@@ -1455,22 +1389,37 @@ private fun WorkoutSetRow(
     onOpenHistory: () -> Unit,
     onToggleComplete: () -> Unit
 ) {
-    val displayedWeight = if (isKgUnit) set.weightKg else StrengthCalculator.kgToLbs(set.weightKg)
-    var weightText by remember(set.id, set.weightKg, isKgUnit) {
-        mutableStateOf(
-            if (displayedWeight <= 0.0) "" else formatCleanWeight(displayedWeight)
-        )
-    }
-    var repsText by remember(set.id, set.reps) {
-        mutableStateOf(if (set.reps <= 0) "" else set.reps.toString())
-    }
+    val displayedWeight = if (isCardio || isKgUnit) set.weightKg else StrengthCalculator.kgToLbs(set.weightKg)
+    val effectiveDurationOrReps = if (isDurationOnly) (set.durationSeconds ?: set.reps) else set.reps
 
     var weightFocused by remember { mutableStateOf(false) }
     var repsFocused by remember { mutableStateOf(false) }
 
+    var weightText by remember(set.id, isKgUnit) {
+        mutableStateOf(
+            if (displayedWeight <= 0.0) "" else formatCleanWeight(displayedWeight)
+        )
+    }
+    var repsText by remember(set.id) {
+        mutableStateOf(if (effectiveDurationOrReps <= 0) "" else effectiveDurationOrReps.toString())
+    }
+
+    LaunchedEffect(set.weightKg, isKgUnit, weightFocused) {
+        if (!weightFocused) {
+            val w = if (isCardio || isKgUnit) set.weightKg else StrengthCalculator.kgToLbs(set.weightKg)
+            weightText = if (w <= 0.0) "" else formatCleanWeight(w)
+        }
+    }
+
+    LaunchedEffect(effectiveDurationOrReps, repsFocused) {
+        if (!repsFocused) {
+            repsText = if (effectiveDurationOrReps <= 0) "" else effectiveDurationOrReps.toString()
+        }
+    }
+
     val hasPrev = set.previousWeightKg != null && set.previousReps != null
     val prevDisplayedW = if (set.previousWeightKg != null) {
-        if (isKgUnit) set.previousWeightKg else StrengthCalculator.kgToLbs(set.previousWeightKg)
+        if (isCardio || isKgUnit) set.previousWeightKg else StrengthCalculator.kgToLbs(set.previousWeightKg)
     } else 0.0
 
     val rowBackground = when {
@@ -1525,12 +1474,14 @@ private fun WorkoutSetRow(
                 .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center
         ) {
+            val prevLabel = when {
+                !hasPrev -> "—"
+                isDurationOnly -> "${set.previousReps}s"
+                isBodyweight && prevDisplayedW <= 0.0 -> "BW×${set.previousReps}"
+                else -> "${formatCleanWeight(prevDisplayedW)}×${set.previousReps}"
+            }
             Text(
-                text = if (hasPrev) {
-                    "${formatCleanWeight(prevDisplayedW)}×${set.previousReps}"
-                } else {
-                    "—"
-                },
+                text = prevLabel,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (hasPrev) TextSecondary else TextMuted,
@@ -1541,67 +1492,85 @@ private fun WorkoutSetRow(
             )
         }
 
-        // 3. КГ / LBS column (Compact rounded filled numeric input)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(inputBackground)
-                .border(1.dp, weightBorder, RoundedCornerShape(12.dp))
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            BasicTextField(
-                value = weightText,
-                onValueChange = { raw ->
-                    val cleaned = raw.replace(",", ".").filter { it.isDigit() || it == '.' }
-                    weightText = cleaned
-                    val parsed = cleaned.toDoubleOrNull() ?: 0.0
-                    val kgVal = if (isKgUnit) parsed else StrengthCalculator.lbsToKg(parsed)
-                    onUpdateWeight(kgVal)
-                },
-                singleLine = true,
-                textStyle = LocalTextStyle.current.copy(
-                    color = TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    fontFeatureSettings = "tnum"
-                ),
-                cursorBrush = SolidColor(AccentLime),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                decorationBox = { inner ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (weightText.isEmpty()) {
-                            Text(
-                                text = if (hasPrev) formatCleanWeight(prevDisplayedW) else "0",
-                                color = TextMuted,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
-                        inner()
-                    }
-                },
+        // 3. Weight / Distance / +Extra kg column (omitted for duration-only exercises like Plank!)
+        if (!isDurationOnly) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { focusState ->
-                        weightFocused = focusState.isFocused
-                        if (focusState.isFocused) onSelectSet()
-                    }
-            )
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(inputBackground)
+                    .border(1.dp, weightBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BasicTextField(
+                    value = weightText,
+                    onValueChange = { raw ->
+                        var seenSeparator = false
+                        val cleaned = buildString {
+                            for (ch in raw) {
+                                if (ch.isDigit()) {
+                                    append(ch)
+                                } else if ((ch == '.' || ch == ',') && !seenSeparator) {
+                                    seenSeparator = true
+                                    append(ch)
+                                }
+                            }
+                        }.take(7)
+                        weightText = cleaned
+                        val normalized = cleaned.replace(',', '.')
+                        val parsed = normalized.trimEnd('.').toDoubleOrNull() ?: 0.0
+                        val kgVal = if (isCardio || isKgUnit) parsed else StrengthCalculator.lbsToKg(parsed)
+                        onUpdateWeight(kgVal)
+                    },
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    cursorBrush = SolidColor(AccentLime),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    decorationBox = { inner ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (weightText.isEmpty()) {
+                                val placeholderText = when {
+                                    hasPrev && prevDisplayedW > 0.0 -> formatCleanWeight(prevDisplayedW)
+                                    isBodyweight -> "+0"
+                                    else -> "0"
+                                }
+                                Text(
+                                    text = placeholderText,
+                                    color = TextMuted,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focusState ->
+                            weightFocused = focusState.isFocused
+                            if (focusState.isFocused) onSelectSet()
+                        }
+                )
+            }
         }
 
-        // 4. ПОВТ column (Compact rounded filled numeric input)
+        // 4. Reps / Duration Min / Duration Sec column
         Box(
             modifier = Modifier
-                .weight(0.9f)
+                .weight(if (isDurationOnly) 1.3f else 0.9f)
                 .height(40.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(inputBackground)
@@ -1612,7 +1581,7 @@ private fun WorkoutSetRow(
             BasicTextField(
                 value = repsText,
                 onValueChange = { raw ->
-                    val cleaned = raw.filter { it.isDigit() }
+                    val cleaned = raw.filter { it.isDigit() }.take(4)
                     repsText = cleaned
                     onUpdateReps(cleaned.toIntOrNull() ?: 0)
                 },
@@ -1633,7 +1602,7 @@ private fun WorkoutSetRow(
                     ) {
                         if (repsText.isEmpty()) {
                             Text(
-                                text = if (hasPrev) "${set.previousReps}" else "0",
+                                text = if (hasPrev && (set.previousReps ?: 0) > 0) "${set.previousReps}" else "0",
                                 color = TextMuted,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1653,7 +1622,7 @@ private fun WorkoutSetRow(
             )
         }
 
-        // 5. ✓ Completion Check Button (Figma Emerald #10B981 + InkWhite when completed)
+        // 5. ✓ Completion Check Button
         Box(
             modifier = Modifier
                 .size(38.dp)
@@ -1891,8 +1860,13 @@ private fun WorkoutFinishModalSheet(
         ) {
             when (stage) {
                 FinishSheetStage.CONFIRM_INCOMPLETE -> {
+                    val lang = strings.languageCode
                     Text(
-                        text = "Есть незавершённые подходы",
+                        text = when (lang) {
+                            "uz" -> "Tugallanmagan yondashuvlar bor"
+                            "en" -> "Unfinished sets remain"
+                            else -> "Есть незавершённые подходы"
+                        },
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.5).sp,
@@ -1901,7 +1875,11 @@ private fun WorkoutFinishModalSheet(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Вернитесь к тренировке или сохраните только отмеченные подходы.",
+                        text = when (lang) {
+                            "uz" -> "Mashg'ulotga qayting yoki faqat belgilangan yondashuvlarni saqlang."
+                            "en" -> "Return to your workout or save only the checked sets."
+                            else -> "Вернитесь к тренировке или сохраните только отмеченные подходы."
+                        },
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         color = TextSecondary
@@ -1909,12 +1887,20 @@ private fun WorkoutFinishModalSheet(
                     Spacer(modifier = Modifier.height(20.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         GymPrimaryButton(
-                            text = "Вернуться к тренировке",
+                            text = when (lang) {
+                                "uz" -> "Mashg'ulotga qaytish"
+                                "en" -> "Back to workout"
+                                else -> "Вернуться к тренировке"
+                            },
                             onClick = onDismiss,
                             fillWidth = true
                         )
                         GymOutlineButton(
-                            text = "Сохранить только отмеченные",
+                            text = when (lang) {
+                                "uz" -> "Belgilanganlarni saqlash"
+                                "en" -> "Save checked sets"
+                                else -> "Сохранить только отмеченные"
+                            },
                             onClick = onProceedToSummary,
                             fillWidth = true
                         )
@@ -1922,11 +1908,7 @@ private fun WorkoutFinishModalSheet(
                 }
 
                 FinishSheetStage.SUMMARY -> {
-                    val lang = when (strings.navWorkouts) {
-                        "Mashg'ulotlar" -> "uz"
-                        "Workouts" -> "en"
-                        else -> "ru"
-                    }
+                    val lang = strings.languageCode
                     // Figma Receipt Header: Emerald Checkmark Halo + Kicker + Headline
                     Column(
                         modifier = Modifier.fillMaxWidth(),

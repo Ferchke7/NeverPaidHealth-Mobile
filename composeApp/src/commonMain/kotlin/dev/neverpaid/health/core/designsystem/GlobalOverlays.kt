@@ -80,17 +80,17 @@ fun FloatingActiveWorkoutPill(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .shadow(10.dp, RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .shadow(6.dp, RoundedCornerShape(14.dp))
             .clickable { onExpand() },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = SurfaceWhite,
-        border = BorderStroke(1.5.dp, BorderLilacStrong)
+        border = BorderStroke(1.dp, BorderLilacStrong)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -100,16 +100,16 @@ fun FloatingActiveWorkoutPill(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(8.dp)
                         .clip(CircleShape)
-                        .background(EmeraldSuccess)
+                        .background(EmeraldInk)
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = workout.title,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Black,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -118,31 +118,36 @@ fun FloatingActiveWorkoutPill(
                         text = "$formattedTime · ${workout.exercises.size} ${strings.dashboardExercisesShort} · $completedSets ${strings.dashboardSetsShort}",
                         fontSize = 12.sp,
                         color = TextSecondary,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             }
 
+            Spacer(modifier = Modifier.width(8.dp))
+
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(VioletButtonBrush)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CtaBg)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowUp,
                     contentDescription = null,
-                    tint = InkWhite,
+                    tint = CtaFg,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = strings.commonToGym,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = InkWhite
+                    fontWeight = FontWeight.Bold,
+                    color = CtaFg,
+                    maxLines = 1
                 )
             }
         }
@@ -336,7 +341,7 @@ fun FloatingFocusTimerOverlay(
                             .weight(1f)
                             .heightIn(min = 42.dp)
                             .clip(CircleShape)
-                            .background(if (selected) VioletPrimary else Color.Transparent)
+                            .background(if (selected) CtaBg else Color.Transparent)
                             .clickable { onSetMode(modeKey, "work", mins.coerceAtLeast(15)) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -345,7 +350,7 @@ fun FloatingFocusTimerOverlay(
                             text = label,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (selected) InkWhite else TextSecondary
+                            color = if (selected) CtaFg else TextSecondary
                         )
                     }
                 }
@@ -433,11 +438,11 @@ fun FloatingFocusTimerOverlay(
                     modifier = Modifier
                         .weight(1.4f)
                         .height(50.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = ButtonDefaults.buttonElevation(2.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state.isRunning) AmberWarm else VioletPrimary,
-                        contentColor = InkWhite
+                        containerColor = if (state.isRunning) AmberWarm else CtaBg,
+                        contentColor = if (state.isRunning) Color(0xFF1B1030) else CtaFg
                     )
                 ) {
                     Icon(

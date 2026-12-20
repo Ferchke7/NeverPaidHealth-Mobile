@@ -78,18 +78,16 @@ fun ExerciseSetHistoryBottomSheet(
     onDismiss: () -> Unit
 ) {
     val strings = LocalDudaStrings.current
-    val lang = when (strings.navWorkouts) {
-        "Mashg'ulotlar" -> "uz"
-        "Workouts" -> "en"
-        else -> "ru"
-    }
+    val lang = strings.languageCode
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var selectedSetFilter by remember(initialSetNumber) {
         mutableStateOf<Int?>(initialSetNumber)
     }
 
-    // Sort by: "best" (1RM) or "date" (most recent)
+    // View mode: "top3" (PRs), "recent3" (last 3), or "all" (full history)
+    var viewTab by remember { mutableStateOf("top3") }
+    // Sort by: "best" (1RM) or "date" (most recent) when in "all" tab
     var sortBy by remember { mutableStateOf("best") }
     var appliedKey by remember { mutableStateOf<String?>(null) }
 
@@ -101,25 +99,40 @@ fun ExerciseSetHistoryBottomSheet(
         history.map { it.setNumber }.distinct().sorted()
     }
 
-    val displayRecords = remember(history, selectedSetFilter, sortBy) {
-        val filtered = if (selectedSetFilter == null) {
-            history
-        } else {
-            history.filter { it.setNumber == selectedSetFilter }
-        }
+    val effectiveSetNumber = selectedSetFilter ?: initialSetNumber ?: 1
 
-        if (sortBy == "best") {
-            filtered.sortedWith { a, b ->
-                val scoreA = if (a.weightKg > 0) a.e1rmKg * 1000 + a.reps else a.reps.toDouble()
-                val scoreB = if (b.weightKg > 0) b.e1rmKg * 1000 + b.reps else b.reps.toDouble()
-                val diff = scoreB.compareTo(scoreA)
-                if (diff != 0) return@sortedWith diff
-                if (b.weightKg != a.weightKg) return@sortedWith b.weightKg.compareTo(a.weightKg)
-                if (b.reps != a.reps) return@sortedWith b.reps.compareTo(a.reps)
-                b.dateEpochMs.compareTo(a.dateEpochMs)
+    val (top3Records, _) = remember(history, effectiveSetNumber) {
+        SetHistoryCalculator.getTop3BestForSet(history, effectiveSetNumber)
+    }
+    val (recent3Records, _) = remember(history, effectiveSetNumber) {
+        SetHistoryCalculator.getLast3RecentForSet(history, effectiveSetNumber)
+    }
+
+    val displayRecords = remember(history, selectedSetFilter, sortBy, viewTab, top3Records, recent3Records) {
+        when (viewTab) {
+            "top3" -> top3Records
+            "recent3" -> recent3Records
+            else -> {
+                val filtered = if (selectedSetFilter == null) {
+                    history
+                } else {
+                    history.filter { it.setNumber == selectedSetFilter }
+                }
+
+                if (sortBy == "best") {
+                    filtered.sortedWith { a, b ->
+                        val scoreA = if (a.weightKg > 0) a.e1rmKg * 1000 + a.reps else a.reps.toDouble()
+                        val scoreB = if (b.weightKg > 0) b.e1rmKg * 1000 + b.reps else b.reps.toDouble()
+                        val diff = scoreB.compareTo(scoreA)
+                        if (diff != 0) return@sortedWith diff
+                        if (b.weightKg != a.weightKg) return@sortedWith b.weightKg.compareTo(a.weightKg)
+                        if (b.reps != a.reps) return@sortedWith b.reps.compareTo(a.reps)
+                        b.dateEpochMs.compareTo(a.dateEpochMs)
+                    }
+                } else {
+                    filtered.sortedByDescending { it.dateEpochMs }
+                }
             }
-        } else {
-            filtered.sortedByDescending { it.dateEpochMs }
         }
     }
 
@@ -276,10 +289,14 @@ fun ExerciseSetHistoryBottomSheet(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (prSummary.bestWeightKg > 0) {
-                            "${prSummary.bestWeightKg.toInt()}×${prSummary.bestReps}"
-                        } else {
-                            "—"
+                        text = when {
+                            prSummary.bestWeightKg > 0 -> {
+                                val wDisp = if (isKgUnit) prSummary.bestWeightKg else StrengthCalculator.kgToLbs(prSummary.bestWeightKg)
+                                val wStr = if (wDisp % 1.0 == 0.0) "${wDisp.toInt()}" else "$wDisp"
+                                "$wStr×${prSummary.bestWeightSetReps}"
+                            }
+                            prSummary.bestReps > 0 -> "BW×${prSummary.bestReps}"
+                            else -> "—"
                         },
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Black,
@@ -336,28 +353,57 @@ fun ExerciseSetHistoryBottomSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Filter Tabs (All Sets / Set 1 / Set 2...)
+            // Top-3 / Recent-3 / All Sets Mode Tabs
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GymPillTab(
+                    text = strings.historyTop3Tab,
+                    selected = viewTab == "top3",
+                    onClick = { viewTab = "top3" },
+                    modifier = Modifier.weight(1f)
+                )
+                GymPillTab(
+                    text = strings.historyRecent3Tab,
+                    selected = viewTab == "recent3",
+                    onClick = { viewTab = "recent3" },
+                    modifier = Modifier.weight(1f)
+                )
+                GymPillTab(
+                    text = "${strings.allSetsTab} (${history.size})",
+                    selected = viewTab == "all",
+                    onClick = { viewTab = "all" },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Filter Tabs (Set 1 / Set 2...)
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
-                    GymPillTab(
-                        text = "${strings.allSetsTab} (${history.size})",
-                        selected = selectedSetFilter == null,
-                        onClick = { selectedSetFilter = null }
-                    )
+                if (viewTab == "all") {
+                    item {
+                        GymPillTab(
+                            text = strings.programsFilterAll,
+                            selected = selectedSetFilter == null,
+                            onClick = { selectedSetFilter = null }
+                        )
+                    }
                 }
 
                 items(availableSetNumbers) { setNum ->
                     val count = history.count { it.setNumber == setNum }
                     GymPillTab(
                         text = when (lang) {
-                            "uz" -> "Yondashuv #$setNum ($count)"
+                            "uz" -> "#$setNum ($count)"
                             "en" -> "Set #$setNum ($count)"
                             else -> "Сет #$setNum ($count)"
                         },
-                        selected = selectedSetFilter == setNum,
+                        selected = (selectedSetFilter ?: effectiveSetNumber) == setNum && (viewTab != "all" || selectedSetFilter == setNum),
                         onClick = { selectedSetFilter = setNum }
                     )
                 }
@@ -365,63 +411,65 @@ fun ExerciseSetHistoryBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Sort Selector Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = when (lang) {
-                        "uz" -> "${displayRecords.size} yozuv"
-                        "en" -> "${displayRecords.size} records"
-                        else -> "${displayRecords.size} записей"
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextMuted
-                )
-
+            // Sort Selector Bar (only shown in "all" tab)
+            if (viewTab == "all") {
                 Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(GymWell)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (sortBy == "best") AccentLime else Color.Transparent)
-                            .clickable { sortBy = "best" }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = strings.sortByBest,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (sortBy == "best") GymInkOnLight else TextSecondary
-                        )
-                    }
+                    Text(
+                        text = when (lang) {
+                            "uz" -> "${displayRecords.size} yozuv"
+                            "en" -> "${displayRecords.size} records"
+                            else -> "${displayRecords.size} записей"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMuted
+                    )
 
-                    Box(
+                    Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (sortBy == "date") AccentLime else Color.Transparent)
-                            .clickable { sortBy = "date" }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .background(GymWell)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = strings.sortByDate,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (sortBy == "date") GymInkOnLight else TextSecondary
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (sortBy == "best") AccentLime else Color.Transparent)
+                                .clickable { sortBy = "best" }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = strings.sortByBest,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sortBy == "best") GymInkOnLight else TextSecondary
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (sortBy == "date") AccentLime else Color.Transparent)
+                                .clickable { sortBy = "date" }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = strings.sortByDate,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sortBy == "date") GymInkOnLight else TextSecondary
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
             // List of Records
             if (displayRecords.isEmpty()) {
@@ -450,11 +498,12 @@ fun ExerciseSetHistoryBottomSheet(
                         val key = "${record.workoutId}-${record.setNumber}-${record.dateEpochMs}"
                         val isApplied = appliedKey == key
                         val rank = displayRecords.indexOf(record)
-                        val isTopBest = sortBy == "best" && rank == 0
+                        val isBestMode = viewTab == "top3" || (viewTab == "all" && sortBy == "best")
+                        val isTopBest = isBestMode && rank == 0
                         val medal = when {
-                            sortBy == "best" && rank == 0 -> "🥇"
-                            sortBy == "best" && rank == 1 -> "🥈"
-                            sortBy == "best" && rank == 2 -> "🥉"
+                            isBestMode && rank == 0 -> "🥇"
+                            isBestMode && rank == 1 -> "🥈"
+                            isBestMode && rank == 2 -> "🥉"
                             else -> "#${rank + 1}"
                         }
 

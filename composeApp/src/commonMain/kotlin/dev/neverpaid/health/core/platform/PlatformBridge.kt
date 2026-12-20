@@ -87,3 +87,9 @@ expect fun rememberNativeGoogleAuthLauncher(
 expect fun rememberImagePickerLauncher(
     onImageSelected: (base64: String, mimeType: String) -> Unit
 ): () -> Unit
+
+@Composable
+expect fun PlatformBackHandler(
+    enabled: Boolean = true,
+    onBack: () -> Unit
+)

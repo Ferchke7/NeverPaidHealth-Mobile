@@ -7,17 +7,18 @@ import dev.neverpaid.health.domain.model.BodyMeasurement
 
 data class BodyUiState(
     val measurements: List<BodyMeasurement> = emptyList(),
-    val latestWeightKg: Double = 80.0,
-    val startWeightKg: Double = 80.0,
+    val latestWeightKg: Double = 0.0,
+    val startWeightKg: Double = 0.0,
     val targetWeightKg: Double? = null,
     val movingAverage7DayKg: Double? = null,
-    val heightCm: Double = 178.0,
-    val age: Int = 26,
+    val heightCm: Double = 0.0,
+    val age: Int = 0,
     val gender: String = "male",
     val activityMultiplier: Double = 1.55,
-    val bmi: Double = 25.2,
-    val bmrCalories: Int = 1800,
-    val tdeeCalories: Int = 2790,
+    val bmi: Double = 0.0,
+    val bmrCalories: Int = 0,
+    val tdeeCalories: Int = 0,
+    val calorieTarget: Int = 2500,
     val showBmiCalculator: Boolean = false,
     val isAddDialogOpen: Boolean = false,
     val isTargetWeightModalOpen: Boolean = false,
@@ -34,7 +35,14 @@ sealed interface BodyUiAction : UiAction {
         val waistCm: Double?,
         val chestCm: Double?,
         val bicepsCm: Double?,
-        val notes: String
+        val notes: String,
+        val neckCm: Double? = null,
+        val hipCm: Double? = null,
+        val shouldersCm: Double? = null,
+        val wristCm: Double? = null,
+        val ankleCm: Double? = null,
+        val thighsCm: Double? = null,
+        val calvesCm: Double? = null
     ) : BodyUiAction
     data class OnDeleteMeasurement(val loggedDate: String) : BodyUiAction
     data object OnToggleBmiCalculator : BodyUiAction
@@ -48,6 +56,7 @@ sealed interface BodyUiAction : UiAction {
     data object OnOpenTargetWeightModal : BodyUiAction
     data object OnCloseTargetWeightModal : BodyUiAction
     data class OnSaveTargetWeight(val targetKg: Double?) : BodyUiAction
+    data class OnSaveBodyAndCalorieGoals(val targetKg: Double?, val calorieTarget: Int?) : BodyUiAction
 }
 
 sealed interface BodyUiEffect : UiEffect {

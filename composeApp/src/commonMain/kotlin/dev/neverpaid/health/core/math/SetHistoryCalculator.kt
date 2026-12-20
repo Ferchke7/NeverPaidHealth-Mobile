@@ -1,6 +1,7 @@
 package dev.neverpaid.health.core.math
 
 import dev.neverpaid.health.domain.model.Workout
+import kotlinx.datetime.Instant
 import kotlin.math.round
 
 data class HistoricalSetRecord(
@@ -20,7 +21,8 @@ data class AllTimeExercisePR(
     val bestWeightKg: Double,
     val bestReps: Int,
     val totalSets: Int,
-    val bestRecord: HistoricalSetRecord?
+    val bestRecord: HistoricalSetRecord?,
+    val bestWeightSetReps: Int = bestReps
 )
 
 object SetHistoryCalculator {
@@ -83,7 +85,15 @@ object SetHistoryCalculator {
         val targetCanonical = canonicalExerciseKey(exerciseName)
 
         for (w in workouts) {
-            if (!w.isFinished) continue
+            val finished = w.isFinished ||
+                w.status.lowercase() in setOf("completed", "finished") ||
+                !w.finishedAt.isNullOrBlank()
+            if (!finished) continue
+            val workoutEpochMs = if (w.startTimeEpochMs > 0L) {
+                w.startTimeEpochMs
+            } else {
+                runCatching { Instant.parse(w.startedAt.trim()).toEpochMilliseconds() }.getOrDefault(0L)
+            }
 
             for (ex in w.exercises) {
                 val idMatch = exerciseId != null && ex.exerciseId == exerciseId
@@ -92,7 +102,7 @@ object SetHistoryCalculator {
 
                 if (idMatch || nameMatch || canonicalMatch) {
                     for (s in ex.sets) {
-                        if (!s.isCompleted) continue
+                        if (!s.isCompleted || s.setType == "warmup") continue
 
                         val weight = s.weightKg
                         val reps = s.reps
@@ -105,7 +115,7 @@ object SetHistoryCalculator {
                             HistoricalSetRecord(
                                 workoutId = w.id,
                                 workoutName = w.name.ifBlank { "Workout" },
-                                dateEpochMs = w.startTimeEpochMs,
+                                dateEpochMs = workoutEpochMs,
                                 setNumber = s.setNumber,
                                 setType = s.setType,
                                 weightKg = weight,
@@ -215,23 +225,27 @@ object SetHistoryCalculator {
     }
 
     fun getAllTimePR(records: List<HistoricalSetRecord>): AllTimeExercisePR {
-        if (records.isEmpty()) return AllTimeExercisePR(0.0, 0.0, 0, 0, null)
+        if (records.isEmpty()) return AllTimeExercisePR(0.0, 0.0, 0, 0, null, 0)
 
         var best1RM = 0.0
         var bestWeight = 0.0
+        var bestWeightSetReps = 0
         var bestReps = 0
         var bestRecord: HistoricalSetRecord? = null
+        var bestRepsRecord: HistoricalSetRecord? = null
 
         for (r in records) {
             if (r.e1rmKg > best1RM) {
                 best1RM = r.e1rmKg
                 bestRecord = r
             }
-            if (r.weightKg > bestWeight) {
+            if (r.weightKg > bestWeight || (r.weightKg == bestWeight && r.reps > bestWeightSetReps)) {
                 bestWeight = r.weightKg
+                bestWeightSetReps = r.reps
             }
             if (r.reps > bestReps) {
                 bestReps = r.reps
+                bestRepsRecord = r
             }
         }
 
@@ -240,7 +254,8 @@ object SetHistoryCalculator {
             bestWeightKg = bestWeight,
             bestReps = bestReps,
             totalSets = records.size,
-            bestRecord = bestRecord
+            bestRecord = bestRecord ?: bestRepsRecord,
+            bestWeightSetReps = if (bestWeight > 0.0) bestWeightSetReps else bestReps
         )
     }
 

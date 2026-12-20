@@ -1,7 +1,9 @@
 package dev.neverpaid.health.features.progress
 
+import dev.neverpaid.health.core.math.SetHistoryCalculator
 import dev.neverpaid.health.core.mvi.BaseViewModel
 import dev.neverpaid.health.core.platform.PlatformBridge
+import dev.neverpaid.health.data.catalog.StandardExerciseCatalog
 import dev.neverpaid.health.domain.model.Workout
 import dev.neverpaid.health.domain.repository.NeverPaidRepository
 import kotlinx.coroutines.flow.combine
@@ -13,13 +15,23 @@ class ProgressViewModel(
 ) {
 
     init {
+        refreshHistorySilently()
         loadProgress()
     }
 
     override fun onAction(action: ProgressUiAction) {
         when (action) {
             is ProgressUiAction.OnSelectTab -> updateState { copy(selectedTab = action.tabIndex) }
-            ProgressUiAction.OnRefreshClick -> loadProgress()
+            ProgressUiAction.OnRefreshClick -> {
+                refreshHistorySilently()
+                loadProgress()
+            }
+        }
+    }
+
+    private fun refreshHistorySilently() {
+        launchGuarded(onError = {}) {
+            repository.refreshWorkoutHistory()
         }
     }
 
@@ -66,7 +78,7 @@ class ProgressViewModel(
             val label = if (w == 0) "Сейчас" else "Н-$w"
             val weekVolume = history
                 .filter { it.startTimeEpochMs in weekStart..weekEnd }
-                .sumOf { it.totalVolumeKg }
+                .sumOf { it.totalVolume }
             volumeBars.add(label to weekVolume)
         }
 
@@ -85,13 +97,20 @@ class ProgressViewModel(
         for (workout in recentWorkouts) {
             for (ex in workout.exercises) {
                 val completedSets = ex.sets.count { it.isCompleted && it.type != "warmup" }
-                val muscleKey = when (ex.primaryMuscleGroup.lowercase()) {
+                val rawMuscle = ex.primaryMuscleGroup.ifBlank {
+                    val targetKey = SetHistoryCalculator.canonicalExerciseKey(ex.exerciseName)
+                    StandardExerciseCatalog.exercises.find {
+                        it.id == ex.exerciseId ||
+                            SetHistoryCalculator.canonicalExerciseKey(it.name) == targetKey
+                    }?.primaryMuscleGroup ?: ""
+                }
+                val muscleKey = when (rawMuscle.lowercase()) {
                     "chest", "грудь" -> "Грудь"
-                    "back", "спина" -> "Спина"
-                    "quads", "квадрицепсы", "ноги" -> "Квадрицепсы"
+                    "back", "lats", "traps", "спина" -> "Спина"
+                    "quads", "glutes", "calves", "legs", "квадрицепсы", "ноги" -> "Квадрицепсы"
                     "hamstrings", "бицепс бедра" -> "Бицепс бедра"
-                    "shoulders", "плечи" -> "Плечи"
-                    "biceps", "triceps", "arms", "руки" -> "Руки"
+                    "shoulders", "delts", "плечи" -> "Плечи"
+                    "biceps", "triceps", "forearms", "arms", "руки" -> "Руки"
                     else -> null
                 }
                 if (muscleKey != null) {

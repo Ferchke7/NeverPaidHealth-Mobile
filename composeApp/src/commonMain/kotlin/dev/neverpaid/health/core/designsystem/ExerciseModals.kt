@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.neverpaid.health.core.i18n.LocalDudaStrings
+import dev.neverpaid.health.core.math.SimpleWorkoutMath
 import dev.neverpaid.health.core.math.StrengthCalculator
 import dev.neverpaid.health.domain.model.Exercise
 import dev.neverpaid.health.domain.model.Workout
@@ -60,30 +61,138 @@ val muscleFilterOptions = listOf(
     "legs" to "Ноги",
     "shoulders" to "Плечи",
     "arms" to "Руки",
-    "core" to "Пресс"
+    "core" to "Пресс",
+    "cardio" to "Кардио"
 )
 
-fun localizeMuscleName(muscle: String): String = when (muscle.lowercase()) {
-    "chest" -> "Грудь"
-    "back" -> "Спина"
-    "legs", "quadriceps", "hamstrings", "glutes", "calves" -> "Ноги"
-    "shoulders" -> "Плечи"
-    "arms", "biceps", "triceps", "forearms" -> "Руки"
-    "core", "abs" -> "Пресс"
-    "cardio" -> "Кардио"
-    "full_body" -> "Всё тело"
-    else -> muscle
+fun localizedMuscleFilterOptions(lang: String): List<Pair<String, String>> = when (lang.lowercase()) {
+    "uz" -> listOf(
+        "all" to "Barchasi",
+        "chest" to "Ko'krak",
+        "back" to "Orqa",
+        "legs" to "Oyoqlar",
+        "shoulders" to "Yelkalar",
+        "arms" to "Qo'llar",
+        "core" to "Press",
+        "cardio" to "Kardio"
+    )
+    "en" -> listOf(
+        "all" to "All",
+        "chest" to "Chest",
+        "back" to "Back",
+        "legs" to "Legs",
+        "shoulders" to "Shoulders",
+        "arms" to "Arms",
+        "core" to "Core",
+        "cardio" to "Cardio"
+    )
+    else -> muscleFilterOptions
 }
 
-fun localizeEquipmentName(equipment: String): String = when (equipment.lowercase()) {
-    "barbell" -> "Штанга"
-    "dumbbell" -> "Гантели"
-    "machine" -> "Тренажёр"
-    "cable" -> "Блок / Кроссовер"
-    "bodyweight" -> "Свой вес"
-    "kettlebell" -> "Гиря"
-    "other" -> "Другое"
-    else -> equipment
+fun localizeMuscleName(muscle: String, lang: String = "ru"): String = when (lang.lowercase()) {
+    "uz" -> when (muscle.lowercase()) {
+        "chest" -> "Ko'krak"
+        "back", "lats", "traps" -> "Orqa"
+        "legs", "quads", "quadriceps", "hamstrings", "glutes", "calves" -> "Oyoqlar"
+        "shoulders" -> "Yelkalar"
+        "arms", "biceps", "triceps", "forearms" -> "Qo'llar"
+        "core", "abs" -> "Press"
+        "cardio" -> "Kardio"
+        "full_body" -> "Butun tana"
+        else -> muscle
+    }
+    "en" -> when (muscle.lowercase()) {
+        "chest" -> "Chest"
+        "back", "lats", "traps" -> "Back"
+        "legs", "quads", "quadriceps", "hamstrings", "glutes", "calves" -> "Legs"
+        "shoulders" -> "Shoulders"
+        "arms", "biceps", "triceps", "forearms" -> "Arms"
+        "core", "abs" -> "Core"
+        "cardio" -> "Cardio"
+        "full_body" -> "Full Body"
+        else -> muscle
+    }
+    else -> when (muscle.lowercase()) {
+        "chest" -> "Грудь"
+        "back", "lats", "traps" -> "Спина"
+        "legs", "quads", "quadriceps", "hamstrings", "glutes", "calves" -> "Ноги"
+        "shoulders" -> "Плечи"
+        "arms", "biceps", "triceps", "forearms" -> "Руки"
+        "core", "abs" -> "Пресс"
+        "cardio" -> "Кардио"
+        "full_body" -> "Всё тело"
+        else -> muscle
+    }
+}
+
+fun localizeEquipmentName(equipment: String, lang: String = "ru"): String = when (lang.lowercase()) {
+    "uz" -> when (equipment.lowercase()) {
+        "barbell" -> "Shtanga"
+        "dumbbell" -> "Gantellar"
+        "machine", "smith_machine" -> "Trenajyor"
+        "cable" -> "Blok / Krossover"
+        "bodyweight" -> "O'z vazni"
+        "kettlebell" -> "Tosh (girya)"
+        "band" -> "Rezina"
+        "cardio" -> "Kardio"
+        "other" -> "Boshqa"
+        else -> equipment
+    }
+    "en" -> when (equipment.lowercase()) {
+        "barbell" -> "Barbell"
+        "dumbbell" -> "Dumbbell"
+        "machine", "smith_machine" -> "Machine"
+        "cable" -> "Cable"
+        "bodyweight" -> "Bodyweight"
+        "kettlebell" -> "Kettlebell"
+        "band" -> "Band"
+        "cardio" -> "Cardio"
+        "other" -> "Other"
+        else -> equipment
+    }
+    else -> when (equipment.lowercase()) {
+        "barbell" -> "Штанга"
+        "dumbbell" -> "Гантели"
+        "machine", "smith_machine" -> "Тренажёр"
+        "cable" -> "Блок / Кроссовер"
+        "bodyweight" -> "Свой вес"
+        "kettlebell" -> "Гиря"
+        "band" -> "Резина"
+        "cardio" -> "Кардио"
+        "other" -> "Другое"
+        else -> equipment
+    }
+}
+
+fun exerciseSearchKeywords(name: String, muscle: String = "", equipment: String = ""): String {
+    val lower = name.lowercase()
+    val extras = buildString {
+        if ("bench press" in lower) append(" жим лежа жим штанги yotib shtanga siqish")
+        if ("incline" in lower) append(" наклон qiya")
+        if ("deadlift" in lower) append(" становая тяга румынская тяга")
+        if ("squat" in lower) append(" присед приседания o'tirish")
+        if ("row" in lower) append(" тяга в наклоне тяга блока гребля tortish")
+        if ("pull up" in lower || "pull-up" in lower || "pulldown" in lower) append(" подтягивания тяга верхнего блока tortilish")
+        if ("press" in lower) append(" жим siqish")
+        if ("curl" in lower) append(" бицепс подъем на бицепс bitseps")
+        if ("pushdown" in lower || "tricep" in lower || "dip" in lower) append(" трицепс брусья отжимания tritseps")
+        if ("lateral raise" in lower || "shoulder" in lower || "overhead" in lower) append(" плечи махи армейский жим yelka")
+        if ("treadmill" in lower || "run" in lower) append(" бег дорожка yugurish")
+        if ("cycl" in lower || "bike" in lower) append(" велотренажер велосипед velo")
+        if ("jump rope" in lower) append(" скакалка arqon")
+        if ("walk" in lower) append(" ходьба yurish")
+        if ("stretch" in lower || "mobility" in lower) append(" растяжка мобилити cho'zilish")
+        if ("plank" in lower) append(" планка planka")
+    }
+    return buildString {
+        append(lower).append(' ')
+        append(localizeMuscleName(muscle, "ru").lowercase()).append(' ')
+        append(localizeMuscleName(muscle, "uz").lowercase()).append(' ')
+        append(localizeMuscleName(muscle, "en").lowercase()).append(' ')
+        append(localizeEquipmentName(equipment, "ru").lowercase()).append(' ')
+        append(localizeEquipmentName(equipment, "uz").lowercase()).append(' ')
+        append(extras)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,20 +205,23 @@ fun ExercisePickerBottomSheet(
     onDismiss: () -> Unit
 ) {
     val strings = LocalDudaStrings.current
+    val lang = strings.languageCode
     val effectiveTitle = title.ifBlank { strings.exercisePickTitle }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember { mutableStateOf("") }
     var selectedMuscle by remember { mutableStateOf("all") }
 
     val filtered = remember(exercises, searchQuery, selectedMuscle) {
+        val q = searchQuery.trim().lowercase()
         exercises.filter { ex ->
+            val m = ex.primaryMuscle.lowercase()
             val matchesMuscle = selectedMuscle == "all" ||
-                ex.primaryMuscle.equals(selectedMuscle, ignoreCase = true) ||
-                (selectedMuscle == "arms" && ex.primaryMuscle.lowercase() in listOf("arms", "biceps", "triceps")) ||
-                (selectedMuscle == "legs" && ex.primaryMuscle.lowercase() in listOf("legs", "quadriceps", "hamstrings", "glutes", "calves"))
-            val matchesSearch = searchQuery.isBlank() ||
-                ex.name.contains(searchQuery, ignoreCase = true) ||
-                localizeMuscleName(ex.primaryMuscle).contains(searchQuery, ignoreCase = true)
+                m == selectedMuscle ||
+                (selectedMuscle == "arms" && m in listOf("arms", "biceps", "triceps", "forearms")) ||
+                (selectedMuscle == "legs" && m in listOf("legs", "quads", "quadriceps", "hamstrings", "glutes", "calves")) ||
+                (selectedMuscle == "cardio" && (m == "cardio" || SimpleWorkoutMath.isCardioExercise(ex.name, ex.measurementType)))
+            val matchesSearch = q.isEmpty() ||
+                exerciseSearchKeywords(ex.name, ex.primaryMuscle, ex.equipment).contains(q)
             matchesMuscle && matchesSearch
         }
     }
@@ -161,7 +273,7 @@ fun ExercisePickerBottomSheet(
             )
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(muscleFilterOptions, key = { it.first }) { (key, label) ->
+                items(localizedMuscleFilterOptions(lang), key = { it.first }) { (key, label) ->
                     GymPillTab(
                         text = label,
                         selected = selectedMuscle == key,
@@ -212,7 +324,7 @@ fun ExercisePickerBottomSheet(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "${localizeMuscleName(exercise.primaryMuscle)} · ${localizeEquipmentName(exercise.equipment)}",
+                                    text = "${localizeMuscleName(exercise.primaryMuscle, lang)} · ${localizeEquipmentName(exercise.equipment, lang)}",
                                     fontSize = 12.sp,
                                     color = TextSecondary
                                 )
@@ -230,7 +342,7 @@ fun ExercisePickerBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Info,
-                                        contentDescription = "Техника",
+                                        contentDescription = strings.exerciseTechniqueLabel,
                                         tint = TextSecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -239,14 +351,14 @@ fun ExercisePickerBottomSheet(
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(AccentLime),
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(CtaBg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Add,
-                                    contentDescription = "Выбрать",
-                                    tint = GymInkOnLight,
+                                    contentDescription = strings.exerciseAddToWorkout,
+                                    tint = CtaFg,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -271,16 +383,27 @@ fun ExerciseInfoBottomSheet(
     val strings = LocalDudaStrings.current
     val lang = strings.languageCode
 
-    val instructionsList = remember(exercise) {
+    val instructionsList = remember(exercise, lang) {
         if (exercise.instructions.isNotBlank()) {
             exercise.instructions.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         } else {
-            listOf(
-                "Зафиксируйте корпус, сведите лопатки и создайте жёсткую опору стопами.",
-                "Выполняйте негативную фазу подконтрольно (2–3 секунды) с полным растяжением целевой мышцы.",
-                "На выдохе мощно выполните концентрическую фазу без рывков и читинга.",
-                "В пиковой точке задержитесь на 0.5–1 секунду для максимального рекрутирования волокон."
-            )
+            when (lang) {
+                "uz" -> listOf(
+                    "Gavdani mahkam tuting, kuraklarni birlashtiring va oyoqlar bilan mustahkam tayanch hosil qiling.",
+                    "Pastga tushirish fazasini nazorat ostida (2–3 soniya) mushakni to'liq cho'zgan holda bajaring.",
+                    "Nafas chiqarishda silkinishsiz kuchli ko'tarish harakatini bajaring."
+                )
+                "en" -> listOf(
+                    "Brace your core, retract your shoulder blades, and plant your feet firmly.",
+                    "Control the eccentric phase (2–3 seconds) through a full range of motion.",
+                    "Exhale and drive smoothly through the concentric phase without momentum."
+                )
+                else -> listOf(
+                    "Зафиксируйте корпус, сведите лопатки и создайте жёсткую опору стопами.",
+                    "Выполняйте негативную фазу подконтрольно (2–3 секунды) с полным растяжением целевой мышцы.",
+                    "На выдохе мощно выполните концентрическую фазу без рывков и читинга."
+                )
+            }
         }
     }
 
@@ -333,10 +456,10 @@ fun ExerciseInfoBottomSheet(
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = localizeMuscleName(exercise.primaryMuscle),
+                                text = localizeMuscleName(exercise.primaryMuscle, lang),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = VioletPrimary
+                                color = VioletInk
                             )
                         }
                         Box(
@@ -347,7 +470,7 @@ fun ExerciseInfoBottomSheet(
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = localizeEquipmentName(exercise.equipment),
+                                text = localizeEquipmentName(exercise.equipment, lang),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextSecondary
@@ -360,8 +483,13 @@ fun ExerciseInfoBottomSheet(
                                 .border(1.dp, BorderLilac, CircleShape)
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
+                            val catLabel = when (lang) {
+                                "uz" -> if (exercise.category == "isolation") "Izolyatsiya" else "Baza"
+                                "en" -> if (exercise.category == "isolation") "Isolation" else "Compound"
+                                else -> if (exercise.category == "isolation") "Изоляция" else "База"
+                            }
                             Text(
-                                text = if (exercise.category == "isolation") "Изоляция" else "База",
+                                text = catLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextSoft
@@ -550,20 +678,20 @@ fun WorkoutSummaryBottomSheet(
                 StatCounter(
                     title = strings.summaryDurationLabel,
                     value = "$durationMinutes",
-                    unit = "мин",
+                    unit = strings.unitMin,
                     accentColor = TextPrimary
                 )
                 StatCounter(
                     title = strings.volumeTonnage,
                     value = if (workout.totalVolume >= 1000) "$tonsFormatted" else StrengthCalculator.formatVolume(workout.totalVolume),
                     unit = if (workout.totalVolume >= 1000) strings.summaryTonsUnit else strings.unitKg,
-                    accentColor = VioletPrimary
+                    accentColor = VioletInk
                 )
                 StatCounter(
                     title = strings.dashboardSetsShort,
                     value = "$completedSetsCount",
                     unit = "",
-                    accentColor = EmeraldDark
+                    accentColor = EmeraldInk
                 )
             }
 
@@ -572,8 +700,12 @@ fun WorkoutSummaryBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 workout.exercises.forEach { ex ->
-                    val bestSet = ex.sets.filter { it.isCompleted }.maxByOrNull { it.weightKg * (1 + it.reps / 30.0) }
-                        ?: ex.sets.firstOrNull()
+                    val isCardio = SimpleWorkoutMath.isCardioExercise(ex.exerciseName, ex.measurementType)
+                    val isDurationOnly = ex.measurementType in setOf("duration", "time_only")
+                    val bestSet = ex.sets.filter { it.isCompleted }.maxByOrNull {
+                        if (isCardio || isDurationOnly) (it.durationSeconds ?: it.reps).toDouble()
+                        else it.weightKg * (1 + it.reps / 30.0)
+                    } ?: ex.sets.firstOrNull()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -592,11 +724,26 @@ fun WorkoutSummaryBottomSheet(
                             modifier = Modifier.weight(1f)
                         )
                         if (bestSet != null) {
+                            val summaryText = when {
+                                isDurationOnly -> {
+                                    val secs = bestSet.durationSeconds ?: bestSet.reps
+                                    "$secs ${strings.unitSec}"
+                                }
+                                isCardio -> {
+                                    val km = if ((bestSet.distanceMeters ?: 0.0) > 0.0) (bestSet.distanceMeters ?: 0.0) / 1000.0 else bestSet.weightKg
+                                    val mins = if ((bestSet.durationSeconds ?: 0) > 0) (bestSet.durationSeconds ?: 0) / 60 else bestSet.reps
+                                    if (km > 0.0) "$km ${strings.unitKm} · $mins ${strings.unitMin}" else "$mins ${strings.unitMin}"
+                                }
+                                else -> {
+                                    val wStr = bestSet.weightKg.toString().removeSuffix(".0")
+                                    "$wStr ${strings.unitKg} × ${bestSet.reps}"
+                                }
+                            }
                             Text(
-                                text = "${bestSet.weightKg.toInt()} ${strings.unitKg} × ${bestSet.reps}",
+                                text = summaryText,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = VioletPrimary
+                                color = VioletInk
                             )
                         }
                     }

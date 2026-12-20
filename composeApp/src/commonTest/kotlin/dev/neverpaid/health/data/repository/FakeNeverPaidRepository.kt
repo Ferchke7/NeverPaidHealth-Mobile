@@ -1,5 +1,6 @@
 package dev.neverpaid.health.data.repository
 
+import dev.neverpaid.health.core.designsystem.exerciseSearchKeywords
 import dev.neverpaid.health.data.catalog.StandardExerciseCatalog
 import dev.neverpaid.health.domain.model.ActiveProgramBundle
 import dev.neverpaid.health.domain.model.ActivityLogItem
@@ -27,6 +28,7 @@ import dev.neverpaid.health.domain.model.ProgramComment
 import dev.neverpaid.health.domain.model.ProgramDay
 import dev.neverpaid.health.domain.model.ProgramDayExercise
 import dev.neverpaid.health.domain.model.ProgressSummary
+import dev.neverpaid.health.domain.model.ReadinessAssessment
 import dev.neverpaid.health.domain.model.RecognizedFoodItem
 import dev.neverpaid.health.domain.model.Routine
 import dev.neverpaid.health.domain.model.RoutineExercise
@@ -245,9 +247,25 @@ class FakeNeverPaidRepository : NeverPaidRepository {
     override fun searchExercises(query: String, muscle: String?, equipment: String?): Flow<List<Exercise>> {
         return exercisesFlow.map { list ->
             list.filter { ex ->
-                (query.isBlank() || ex.name.contains(query, ignoreCase = true)) &&
-                    (muscle.isNullOrBlank() || muscle == "All" || ex.effectiveMuscle.equals(muscle, ignoreCase = true)) &&
-                    (equipment.isNullOrBlank() || equipment == "All" || ex.equipment.equals(equipment, ignoreCase = true))
+                val itemMuscle = ex.effectiveMuscle.lowercase()
+                val itemEquip = ex.equipment.lowercase()
+                val q = query.trim().lowercase()
+                val matchesQuery = q.isEmpty() ||
+                    ex.name.lowercase().contains(q) ||
+                    exerciseSearchKeywords(ex.name, ex.effectiveMuscle, ex.equipment).contains(q) ||
+                    itemMuscle.contains(q) ||
+                    itemEquip.contains(q)
+                val targetMuscle = muscle?.lowercase()
+                val matchesMuscle = targetMuscle.isNullOrBlank() || targetMuscle == "all" ||
+                    itemMuscle == targetMuscle ||
+                    (targetMuscle == "legs" && itemMuscle in setOf("legs", "quads", "hamstrings", "glutes", "calves")) ||
+                    (targetMuscle == "arms" && itemMuscle in setOf("arms", "biceps", "triceps", "forearms")) ||
+                    (targetMuscle == "cardio" && (itemMuscle == "cardio" || itemEquip == "cardio" || ex.category.lowercase() == "cardio")) ||
+                    (targetMuscle == "quads" && itemMuscle in setOf("quads", "legs")) ||
+                    (targetMuscle == "hamstrings" && itemMuscle in setOf("hamstrings", "glutes"))
+                val targetEquip = equipment?.lowercase()
+                val matchesEquip = targetEquip.isNullOrBlank() || targetEquip == "all" || itemEquip == targetEquip
+                matchesQuery && matchesMuscle && matchesEquip
             }
         }
     }
@@ -259,7 +277,9 @@ class FakeNeverPaidRepository : NeverPaidRepository {
         name: String,
         primaryMuscleGroup: String,
         equipment: String,
-        measurementType: String
+        measurementType: String,
+        category: String,
+        instructions: String
     ): Exercise {
         val ex = Exercise(
             id = "custom-${exercisesFlow.value.size + 1}",
@@ -267,6 +287,8 @@ class FakeNeverPaidRepository : NeverPaidRepository {
             primaryMuscleGroup = primaryMuscleGroup,
             equipment = equipment,
             measurementType = measurementType,
+            category = category,
+            instructionsList = instructions.split("\n").map { it.trim() }.filter { it.isNotEmpty() },
             isCustom = true
         )
         exercisesFlow.value = exercisesFlow.value + ex
@@ -278,7 +300,9 @@ class FakeNeverPaidRepository : NeverPaidRepository {
         name: String,
         primaryMuscleGroup: String,
         equipment: String,
-        measurementType: String
+        measurementType: String,
+        category: String,
+        instructions: String
     ): Exercise {
         val updated = Exercise(
             id = exerciseId,
@@ -286,6 +310,8 @@ class FakeNeverPaidRepository : NeverPaidRepository {
             primaryMuscleGroup = primaryMuscleGroup,
             equipment = equipment,
             measurementType = measurementType,
+            category = category,
+            instructionsList = instructions.split("\n").map { it.trim() }.filter { it.isNotEmpty() },
             isCustom = true
         )
         exercisesFlow.value = exercisesFlow.value.map { if (it.id == exerciseId) updated else it }
@@ -482,6 +508,22 @@ class FakeNeverPaidRepository : NeverPaidRepository {
 
     override suspend fun setActiveUserProgram(userProgramId: String) {}
 
+    override suspend fun advanceActiveProgramDay(): ActiveProgramBundle? {
+        val current = activeProgramBundleFlow.value ?: return null
+        val daysCount = current.program?.days?.size?.coerceAtLeast(1) ?: 1
+        val nextIndex = ((current.userProgram?.currentDayIndex ?: 0) + 1) % daysCount
+        val updated = current.copy(
+            userProgram = current.userProgram?.copy(currentDayIndex = nextIndex)
+        )
+        activeProgramBundleFlow.value = updated
+        return updated
+    }
+
+    override suspend fun deactivateActiveProgram() {
+        activeProgramBundleFlow.value = null
+        programsFlow.value = programsFlow.value.map { it.copy(isActive = false) }
+    }
+
     override suspend fun saveProgram(programId: String?, request: SaveProgramRequestDto): TrainingProgram {
         val prog = TrainingProgram(
             id = programId ?: "prog-new",
@@ -490,7 +532,9 @@ class FakeNeverPaidRepository : NeverPaidRepository {
             splitType = request.splitType,
             difficulty = request.difficulty,
             daysPerWeek = request.daysPerWeek,
-            isPublic = request.isPublic
+            durationWeeks = request.durationWeeks,
+            isPublic = request.isPublic,
+            days = request.days
         )
         programsFlow.value = programsFlow.value.filterNot { it.id == prog.id } + prog
         return prog
@@ -500,8 +544,18 @@ class FakeNeverPaidRepository : NeverPaidRepository {
         programsFlow.value = programsFlow.value.filterNot { it.id == programId }
     }
 
-    override suspend fun publishProgram(programId: String, isPublic: Boolean) {}
-    override suspend fun toggleLikeProgram(programId: String) {}
+    override suspend fun publishProgram(programId: String, isPublic: Boolean) {
+        programsFlow.value = programsFlow.value.map { if (it.id == programId) it.copy(isPublic = isPublic) else it }
+    }
+
+    override suspend fun toggleLikeProgram(programId: String) {
+        programsFlow.value = programsFlow.value.map { p ->
+            if (p.id == programId) {
+                val next = !p.isLiked
+                p.copy(isLiked = next, likesCount = if (next) p.likesCount + 1 else (p.likesCount - 1).coerceAtLeast(0))
+            } else p
+        }
+    }
 
     override fun getProgramComments(programId: String): Flow<List<ProgramComment>> {
         return commentsMap.getOrPut(programId) { MutableStateFlow(emptyList()) }.asStateFlow()
@@ -536,8 +590,8 @@ class FakeNeverPaidRepository : NeverPaidRepository {
 
     override suspend fun getPlatformStats(): PlatformStats = PlatformStats(totalWorkouts = 42, activeAthletes30d = 12)
     override suspend fun getFeedbackList(): List<FeedbackReport> = emptyList()
-    override suspend fun submitFeedback(category: String, title: String, description: String): FeedbackReport =
-        FeedbackReport(id = "fb-1", category = category, title = title, description = description)
+    override suspend fun submitFeedback(category: String, title: String, description: String, rating: Int): FeedbackReport =
+        FeedbackReport(id = "fb-1", category = category, title = title, description = description, rating = rating)
 
     override suspend fun upvoteFeedback(feedbackId: String) {}
 
@@ -759,6 +813,24 @@ class FakeNeverPaidRepository : NeverPaidRepository {
         )
     }
 
+    override suspend fun updateMealLog(meal: MealLog) {
+        val dateFlow = mealsByDate.getOrPut(meal.date) { MutableStateFlow(emptyList()) }
+        dateFlow.value = dateFlow.value.map { if (it.id == meal.id) meal else it }.let { list ->
+            if (list.any { it.id == meal.id }) list else list + meal
+        }
+        val current = nutritionSummaryFlow.value ?: DailyNutritionSummaryDto(date = meal.date)
+        val updatedMeals = current.meals.map { if (it.id == meal.id) meal else it }.let { list ->
+            if (list.any { it.id == meal.id }) list else list + meal
+        }
+        nutritionSummaryFlow.value = current.copy(
+            meals = updatedMeals,
+            totalCalories = updatedMeals.sumOf { it.calories },
+            totalProteinG = updatedMeals.sumOf { it.proteinG },
+            totalCarbsG = updatedMeals.sumOf { it.carbsG },
+            totalFatG = updatedMeals.sumOf { it.fatG }
+        )
+    }
+
     override suspend fun deleteMealLog(mealId: String) {
         mealsByDate.values.forEach { flow ->
             flow.value = flow.value.filterNot { it.id == mealId }
@@ -846,6 +918,19 @@ class FakeNeverPaidRepository : NeverPaidRepository {
 
     override suspend fun clearCoachHistory() {
         coachChatFlow.value = emptyList()
+    }
+
+    override suspend fun submitReadinessAssessment(assessment: ReadinessAssessment) {
+        val status = when {
+            assessment.score >= 75 -> "optimal"
+            assessment.score >= 50 -> "moderate"
+            else -> "fatigued"
+        }
+        coachInsightFlow.value = coachInsightFlow.value.copy(
+            readinessScore = assessment.score,
+            recoveryStatus = status,
+            fatigueWarning = assessment.score < 50
+        )
     }
 
     override fun getBodyMeasurements(): Flow<List<BodyMeasurement>> = bodyMeasurementsFlow.asStateFlow()

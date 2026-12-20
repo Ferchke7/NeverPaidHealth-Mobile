@@ -54,6 +54,18 @@ class CoachViewModel(
             is CoachUiAction.OnSaveSuggestedRoutine -> {
                 saveSuggestedRoutine(action.plan)
             }
+            is CoachUiAction.OnSubmitReadinessAssessment -> {
+                launchGuarded(
+                    onError = { err ->
+                        sendError(err)
+                    }
+                ) {
+                    repository.submitReadinessAssessment(action.assessment)
+                }
+                if (action.promptSummary.isNotBlank()) {
+                    sendMessage(action.promptSummary, null)
+                }
+            }
         }
     }
 
@@ -83,10 +95,19 @@ class CoachViewModel(
     }
 
     private fun sendMessage(text: String, imageBase64: String?) {
+        val prevInput = currentState.inputMessage
+        val prevImage = currentState.attachedImageBase64
         updateState { copy(inputMessage = "", attachedImageBase64 = null, isSending = true) }
         launchGuarded(
-            onError = {
-                updateState { copy(isSending = false) }
+            onError = { err ->
+                updateState {
+                    copy(
+                        isSending = false,
+                        inputMessage = inputMessage.ifBlank { prevInput },
+                        attachedImageBase64 = attachedImageBase64 ?: prevImage
+                    )
+                }
+                sendEffect(CoachUiEffect.ShowToast(err.message ?: "Ошибка отправки сообщения"))
             }
         ) {
             repository.sendCoachChatMessage(text, imageBase64)

@@ -233,14 +233,18 @@ actual object PlatformBridge {
             "siren" -> 1009u
             else -> 1005u
         }
-        val vibEnabled = DudaLocalStorage.getUserPreferences().vibrationEnabled
+        val prefs = DudaLocalStorage.getUserPreferences()
+        val vibEnabled = prefs.vibrationEnabled
+        val soundEnabled = prefs.soundAlertsEnabled && DudaLocalStorage.getFocusTimerState().soundEnabled
         runtime.focusAlarmRinging = true
         runtime.focusAlarmListener?.invoke(true)
         runtime.focusAlarmJob = runtime.alarmScope.launch {
             try {
                 val beats = maxOf(1, safeSec)
                 repeat(beats) {
-                    AudioServicesPlaySystemSound(soundId)
+                    if (soundEnabled) {
+                        AudioServicesPlaySystemSound(soundId)
+                    }
                     if (vibEnabled) {
                         AudioServicesPlaySystemSound(4095u)
                     }
@@ -324,4 +328,12 @@ actual fun rememberImagePickerLauncher(
             PlatformBridge.showToast("Используйте текстовое описание блюда на iOS или прикрепите фото")
         }
     }
+}
+
+@Composable
+actual fun PlatformBackHandler(
+    enabled: Boolean,
+    onBack: () -> Unit
+) {
+    // System back button is Android-specific; iOS uses top bar navigation & swipe.
 }

@@ -1,5 +1,6 @@
 package dev.neverpaid.health.core.math
 
+import dev.neverpaid.health.domain.model.WorkoutExercise
 import kotlin.math.pow
 import kotlin.math.round
 
@@ -129,18 +130,126 @@ data class SimpleWorkoutSummary(
 
 object SimpleWorkoutMath {
     private val cardioKeywords = listOf(
-        "run", "treadmill", "jog", "sprint", "cycl", "bike", "row", "swim",
-        "jump rope", "hiit", "cardio", "stair", "elliptical", "walk", "stretch",
-        "mobility", "yoga", "box", "бег", "вело", "кардио", "скакалк", "плаван",
-        "гребл", "ходьб", "растяжк", "эллипс", "бокс"
+        "run", "treadmill", "jog", "sprint", "cycl", "bike", "row machine", "rowing", "swim",
+        "jump rope", "hiit", "cardio", "stair", "elliptical", "incline walk", "walking",
+        "бег", "вело", "кардио", "скакалк", "плаван", "гребл", "ходьб", "эллипс"
     )
 
+    private val durationKeywords = listOf(
+        "plank", "stretch", "mobility", "yoga", "hollow hold", "wall sit", "l-sit", "dead hang",
+        "планк", "растяжк", "мобильн", "вис на перекладине", "стульчик"
+    )
+
+    fun isDurationOnlyExercise(name: String?, measurementType: String? = null): Boolean {
+        val mt = measurementType?.lowercase().orEmpty()
+        if (mt == "duration" || mt == "seconds") return true
+        if (mt == "distance_duration" || mt == "cardio" || mt == "distance_time") return false
+        val lower = name?.lowercase().orEmpty()
+        if (lower.isEmpty()) return false
+        return durationKeywords.any { lower.contains(it) }
+    }
+
     fun isCardioExercise(name: String?, measurementType: String? = null): Boolean {
-        if (measurementType == "time" || measurementType == "cardio" || measurementType == "distance_time") {
+        val mt = measurementType?.lowercase().orEmpty()
+        if (mt == "distance_duration" || mt == "cardio" || mt == "distance_time") {
             return true
+        }
+        if (mt == "time") {
+            return !isDurationOnlyExercise(name, null)
+        }
+        if (mt == "duration" || mt == "weight_reps" || mt == "bodyweight_reps") {
+            if (mt == "duration") return false
+            val lower = name?.lowercase() ?: return false
+            return cardioKeywords.any { lower.contains(it) }
         }
         val lower = name?.lowercase() ?: return false
         return cardioKeywords.any { lower.contains(it) }
+    }
+
+    fun isCardioOrDurationExercise(name: String?, measurementType: String? = null): Boolean {
+        val mt = measurementType?.lowercase().orEmpty()
+        if (mt in setOf("distance_duration", "cardio", "distance_time", "duration", "time", "seconds")) {
+            return true
+        }
+        return isDurationOnlyExercise(name, measurementType) || isCardioExercise(name, measurementType)
+    }
+
+    fun isBodyweightExercise(equipment: String?, measurementType: String? = null): Boolean {
+        val mt = measurementType?.lowercase().orEmpty()
+        if (mt == "bodyweight_reps") return true
+        if (isCardioOrDurationExercise(null, measurementType)) return false
+        return equipment?.lowercase() == "bodyweight"
+    }
+
+    fun isBarbellPlateEligible(equipment: String?, measurementType: String? = null): Boolean {
+        if (isCardioOrDurationExercise(null, measurementType)) return false
+        val eq = equipment?.lowercase().orEmpty()
+        return eq in setOf("barbell", "smith_machine", "smith", "ez_bar", "trap_bar")
+    }
+
+    fun summarizeWorkout(
+        exercises: List<WorkoutExercise>,
+        fallbackDurationSeconds: Long = 0L
+    ): SimpleWorkoutSummary {
+        var completedSets = 0
+        var totalReps = 0
+        var totalVolume = 0.0
+        var cardioSeconds = 0.0
+        var cardioDistanceKm = 0.0
+        var hasStrength = false
+        var hasCardio = false
+
+        for (ex in exercises) {
+            val isDurationOnly = isDurationOnlyExercise(ex.exerciseName, ex.measurementType)
+            val isCardio = !isDurationOnly && isCardioOrDurationExercise(ex.exerciseName, ex.measurementType)
+            for (s in ex.sets) {
+                if (!s.isCompleted || s.setType == "warmup") continue
+                completedSets += 1
+                if (isDurationOnly) {
+                    hasCardio = true
+                    val sec = s.durationSeconds?.takeIf { it > 0 } ?: s.reps.coerceAtLeast(0)
+                    cardioSeconds += sec.toDouble()
+                } else if (isCardio || (s.durationSeconds ?: 0) > 0 || (s.distanceMeters ?: 0.0) > 0.0) {
+                    hasCardio = true
+                    val sec = when {
+                        (s.durationSeconds ?: 0) > 0 -> (s.durationSeconds ?: 0).toDouble()
+                        s.reps > 0 -> s.reps * 60.0
+                        else -> 0.0
+                    }
+                    val km = when {
+                        (s.distanceMeters ?: 0.0) > 0.0 -> (s.distanceMeters ?: 0.0) / 1000.0
+                        s.weightKg > 0.0 -> s.weightKg
+                        else -> 0.0
+                    }
+                    cardioSeconds += sec
+                    cardioDistanceKm += km
+                } else {
+                    hasStrength = true
+                    totalReps += s.reps
+                    totalVolume += s.weightKg * s.reps
+                }
+            }
+        }
+
+        val cardioMinutes = round((cardioSeconds / 60.0) * 10.0) / 10.0
+        val totalMinutes = if (fallbackDurationSeconds > 0) fallbackDurationSeconds / 60.0 else cardioMinutes + completedSets * 2.0
+        val strengthMinutes = (totalMinutes - cardioMinutes).coerceAtLeast(0.0)
+        val estimatedCalories = round(strengthMinutes * 5.0 + cardioMinutes * 9.0).toInt()
+        val category = when {
+            hasCardio && hasStrength -> "mixed"
+            hasCardio -> "cardio"
+            else -> "strength"
+        }
+
+        return SimpleWorkoutSummary(
+            completedSets = completedSets,
+            totalReps = totalReps,
+            totalVolumeKg = round(totalVolume * 10.0) / 10.0,
+            cardioMinutes = cardioMinutes,
+            cardioDistanceKm = round(cardioDistanceKm * 10.0) / 10.0,
+            estimatedCalories = estimatedCalories,
+            workoutCategory = category
+        )
     }
 
     fun summarize(
@@ -156,11 +265,15 @@ object SimpleWorkoutMath {
         var hasCardio = false
 
         for ((name, sets) in exercises) {
-            val cardio = isCardioExercise(name)
+            val isDur = isDurationOnlyExercise(name)
+            val cardio = !isDur && isCardioExercise(name)
             for (s in sets) {
                 if (!s.completed || s.type == "warmup") continue
                 completedSets += 1
-                if (cardio || s.durationSeconds > 0 || s.distanceKm > 0.0) {
+                if (isDur) {
+                    hasCardio = true
+                    cardioSeconds += if (s.durationSeconds > 0) s.durationSeconds.toDouble() else s.reps.coerceAtLeast(0).toDouble()
+                } else if (cardio || s.durationSeconds > 0 || s.distanceKm > 0.0) {
                     hasCardio = true
                     cardioSeconds += if (s.durationSeconds > 0) s.durationSeconds.toDouble()
                     else if (cardio && s.reps > 0) s.reps * 60.0 else 0.0

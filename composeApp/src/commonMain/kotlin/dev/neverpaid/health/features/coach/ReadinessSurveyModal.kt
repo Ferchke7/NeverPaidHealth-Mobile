@@ -66,6 +66,7 @@ fun ReadinessSurveyModal(
     if (!isOpen) return
 
     val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var sleepHours by remember { mutableFloatStateOf(7.5f) }
@@ -175,7 +176,7 @@ fun ReadinessSurveyModal(
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = "Объём: ${tempAssessment.volumeModifierPercentage}%",
+                        text = "${strings.dashboardVolume}: ${tempAssessment.volumeModifierPercentage}%",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = tierColor
@@ -185,18 +186,28 @@ fun ReadinessSurveyModal(
 
             // 1. Sleep Hours Slider
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val sleepLabel = when (lang) {
+                    "uz" -> "Uyqu"
+                    "en" -> "Sleep"
+                    else -> "Сон"
+                }
+                val hourUnit = when (lang) {
+                    "uz" -> "soat"
+                    "en" -> "h"
+                    else -> "ч"
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Сон",
+                        text = sleepLabel,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
                     )
                     Text(
-                        text = "${((sleepHours * 10).toInt() / 10.0)} ч",
+                        text = "${((sleepHours * 10).toInt() / 10.0)} $hourUnit",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Black,
                         color = AccentLime
@@ -239,7 +250,11 @@ fun ReadinessSurveyModal(
             Spacer(modifier = Modifier.height(4.dp))
 
             GymPrimaryButton(
-                text = "Применить к тренировке",
+                text = when (lang) {
+                    "uz" -> "Mashg'ulotga qo'llash"
+                    "en" -> "Apply Readiness"
+                    else -> "Применить к тренировке"
+                },
                 onClick = {
                     onSubmitAssessment(tempAssessment)
                     onDismiss()

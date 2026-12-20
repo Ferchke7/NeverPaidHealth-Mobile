@@ -78,6 +78,7 @@ import dev.neverpaid.health.core.designsystem.TextPrimary
 import dev.neverpaid.health.core.designsystem.TextSecondary
 import dev.neverpaid.health.core.designsystem.TextSoft
 import dev.neverpaid.health.core.i18n.LocalDudaStrings
+import dev.neverpaid.health.core.math.SimpleWorkoutMath
 import dev.neverpaid.health.core.mvi.CollectEffect
 import dev.neverpaid.health.core.platform.PlatformBridge
 import dev.neverpaid.health.domain.model.Workout
@@ -126,6 +127,7 @@ fun HistoryScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val clipboard = LocalClipboardManager.current
     val tz = remember { TimeZone.currentSystemDefault() }
     val today = remember { Clock.System.now().toLocalDateTime(tz).date }
@@ -155,25 +157,27 @@ fun HistoryScreen(
         }.sortedByDescending { it.startTimeEpochMs }
     }
 
+    val filteredWorkouts = remember(monthWorkouts, selectedDate) {
+        if (selectedDate == null) {
+            monthWorkouts
+        } else {
+            monthWorkouts.filter { workoutLocalDate(it, tz) == selectedDate }
+        }
+    }
+
     val monthTotalVolumeKg = remember(monthWorkouts) {
         monthWorkouts.sumOf { it.totalVolume }
     }
 
-    val shownWorkouts = monthWorkouts.take(visibleLimit)
-    val monthHeaderLabel = formatMonthYearRu(displayedMonth.year, displayedMonth.monthNumber)
+    val shownWorkouts = filteredWorkouts.take(visibleLimit)
+    val monthHeaderLabel = formatMonthYear(displayedMonth.year, displayedMonth.monthNumber, lang)
 
     if (state.isLoading && state.workouts.isEmpty()) {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "header") {
-                GymPageHeader(
-                    title = strings.historyTitle,
-                    subtitle = "Журнал тренировок и регулярность"
-                )
-            }
             item(key = "loading") {
                 GymLoadingCard(
                     title = strings.historyTitle,
@@ -184,14 +188,31 @@ fun HistoryScreen(
         return
     }
 
-    val (monthVolValue, monthVolUnit) = remember(monthTotalVolumeKg) {
+    val (monthVolValue, monthVolUnit) = remember(monthTotalVolumeKg, lang, strings.summaryTonsUnit, strings.unitKg) {
         if (monthTotalVolumeKg >= 1000.0) {
             val tons = round((monthTotalVolumeKg / 1000.0) * 10.0) / 10.0
-            val num = if (tons % 1.0 == 0.0) "${tons.toInt()}" else tons.toString().replace('.', ',')
-            num to "т"
+            val raw = if (tons % 1.0 == 0.0) "${tons.toInt()}" else tons.toString()
+            val formatted = if (lang == "en") raw else raw.replace('.', ',')
+            formatted to strings.summaryTonsUnit
         } else {
-            "${round(monthTotalVolumeKg).toInt()}" to "кг"
+            "${round(monthTotalVolumeKg).toInt()}" to strings.unitKg
         }
+    }
+
+    val monthSessionsLabel = when (lang) {
+        "uz" -> "Oylik mashg'ulotlar"
+        "en" -> "Monthly Workouts"
+        else -> "Тренировок за месяц"
+    }
+    val monthVolumeLabel = when (lang) {
+        "uz" -> "Oylik hajm"
+        "en" -> "Monthly Volume"
+        else -> "Объём за месяц"
+    }
+    val exportCsvLabel = when (lang) {
+        "uz" -> "CSV eksport"
+        "en" -> "Export CSV"
+        else -> "Экспорт CSV"
     }
 
     LazyColumn(
@@ -199,30 +220,11 @@ fun HistoryScreen(
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
-            top = 8.dp,
+            top = 10.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "header", contentType = "header") {
-            RoyalHeroCard(bottomExtraPadding = 20.dp) {
-                Text(
-                    text = strings.historyTitle,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-0.7).sp,
-                    color = InkWhite
-                )
-                Text(
-                    text = "$monthHeaderLabel · ${monthWorkouts.size} / $monthVolValue $monthVolUnit",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = HeroMuted,
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
-            }
-        }
-
         // Monthly KPI Grid
         item(key = "kpi_row", contentType = "kpi") {
             Row(
@@ -230,12 +232,12 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 GymStatTile(
-                    label = "Тренировок за месяц",
+                    label = monthSessionsLabel,
                     value = "${monthWorkouts.size}",
                     modifier = Modifier.weight(1f)
                 )
                 GymStatTile(
-                    label = "Объём за месяц",
+                    label = monthVolumeLabel,
                     value = monthVolValue,
                     unit = monthVolUnit,
                     valueColor = AccentLime,
@@ -250,6 +252,8 @@ fun HistoryScreen(
                 monthStart = displayedMonth,
                 today = today,
                 selectedDate = selectedDate,
+                lang = lang,
+                clearFilterLabel = strings.historyClearDateFilter,
                 workoutDates = workoutsByDate.keys.filterNotNull().toSet(),
                 onPrevMonth = {
                     displayedMonth = displayedMonth.minus(1, DateTimeUnit.MONTH)
@@ -258,7 +262,7 @@ fun HistoryScreen(
                 },
                 onToday = {
                     displayedMonth = LocalDate(today.year, today.monthNumber, 1)
-                    selectedDate = today
+                    selectedDate = null
                     visibleLimit = 6
                 },
                 onNextMonth = {
@@ -266,11 +270,19 @@ fun HistoryScreen(
                     selectedDate = null
                     visibleLimit = 6
                 },
+                onClearDateFilter = {
+                    selectedDate = null
+                    visibleLimit = 6
+                },
                 onSelectDate = { date ->
-                    selectedDate = if (selectedDate == date) null else date
-                    val workoutOnDate = workoutsByDate[date]?.firstOrNull()
-                    if (workoutOnDate != null && state.expandedWorkoutId != workoutOnDate.id) {
-                        onAction(HistoryUiAction.OnToggleWorkoutExpand(workoutOnDate.id))
+                    val nextDate = if (selectedDate == date) null else date
+                    selectedDate = nextDate
+                    visibleLimit = 6
+                    if (nextDate != null) {
+                        val workoutOnDate = workoutsByDate[nextDate]?.firstOrNull()
+                        if (workoutOnDate != null && state.expandedWorkoutId != workoutOnDate.id) {
+                            onAction(HistoryUiAction.OnToggleWorkoutExpand(workoutOnDate.id))
+                        }
                     }
                 }
             )
@@ -278,57 +290,119 @@ fun HistoryScreen(
 
         // Section Header for Workouts
         item(key = "sessions_section_header", contentType = "section_header") {
+            val sectionTitle = if (selectedDate != null) {
+                "${strings.historyLoggedSessions} · ${formatFullDate(selectedDate!!, lang)}"
+            } else {
+                "${strings.historyLoggedSessions} · $monthHeaderLabel"
+            }
             GymSectionTitle(
-                title = "Тренировки · $monthHeaderLabel",
-                actionLabel = "Экспорт CSV",
-                onAction = { showExportSheet = true }
+                title = sectionTitle,
+                actionLabel = if (selectedDate != null) strings.historyClearDateFilter else exportCsvLabel,
+                onAction = {
+                    if (selectedDate != null) {
+                        selectedDate = null
+                        visibleLimit = 6
+                    } else {
+                        showExportSheet = true
+                    }
+                }
             )
         }
 
         if (state.workouts.isEmpty()) {
+            val emptyTitle = when (lang) {
+                "uz" -> "Mashg'ulotlar tarixi hozircha bo'sh"
+                "en" -> "No workouts logged yet"
+                else -> "История тренировок пока пуста"
+            }
+            val emptyDesc = when (lang) {
+                "uz" -> "Taqvim, setlar va tonnajni ko'rish uchun birinchi mashg'ulotni yakunlang."
+                "en" -> "Finish your first workout to track consistency, sets, and total volume."
+                else -> "Завершите первую тренировку, чтобы видеть календарь, сеты и общий тоннаж."
+            }
             item(key = "empty_all", contentType = "empty") {
                 GymCard {
                     Text(
-                        text = "История тренировок пока пуста",
+                        text = emptyTitle,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Завершите первую тренировку, чтобы видеть календарь, сеты и общий тоннаж.",
+                        text = emptyDesc,
                         fontSize = 14.sp,
                         color = TextSecondary
                     )
                 }
             }
+        } else if (selectedDate != null && filteredWorkouts.isEmpty()) {
+            val noWorkoutOnDateTitle = when (lang) {
+                "uz" -> "${formatFullDate(selectedDate!!, lang)} sanasida mashg'ulot yo'q"
+                "en" -> "No workouts on ${formatFullDate(selectedDate!!, lang)}"
+                else -> "Нет тренировок за ${formatFullDate(selectedDate!!, lang)}"
+            }
+            item(key = "empty_date", contentType = "empty") {
+                GymCard {
+                    Text(
+                        text = noWorkoutOnDateTitle,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimary
+                    )
+                    GymOutlineButton(
+                        text = strings.historyClearDateFilter,
+                        onClick = { selectedDate = null }
+                    )
+                }
+            }
         } else if (monthWorkouts.isEmpty()) {
+            val noMonthTitle = when (lang) {
+                "uz" -> "$monthHeaderLabel oyida mashg'ulot yo'q"
+                "en" -> "No workouts in $monthHeaderLabel"
+                else -> "Нет тренировок за $monthHeaderLabel"
+            }
+            val noMonthSub = when (lang) {
+                "uz" -> "Arxivda jami: ${state.workouts.size}. Oyni almashtiring yoki oxirgi yozuvga o'ting."
+                "en" -> "Total archived: ${state.workouts.size}. Switch month or jump to your latest session."
+                else -> "Всего в архиве: ${state.workouts.size}. Переключите месяц или перейдите к последней записи."
+            }
+            val jumpLatestBtn = when (lang) {
+                "uz" -> "Oxirgi mashg'ulotga"
+                "en" -> "Jump to Latest"
+                else -> "К последней тренировке"
+            }
             item(key = "empty_month", contentType = "empty") {
                 GymCard {
                     Text(
-                        text = "Нет тренировок за $monthHeaderLabel",
+                        text = noMonthTitle,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Всего в архиве: ${state.workouts.size}. Переключите месяц или перейдите к последней записи.",
+                        text = noMonthSub,
                         fontSize = 14.sp,
                         color = TextSecondary
                     )
                     GymOutlineButton(
-                        text = "К последней тренировке",
+                        text = jumpLatestBtn,
                         onClick = {
                             val latest = state.workouts.maxByOrNull { it.startTimeEpochMs }
                             val d = latest?.let { workoutLocalDate(it, tz) }
                             if (d != null) {
                                 displayedMonth = LocalDate(d.year, d.monthNumber, 1)
-                                selectedDate = d
+                                selectedDate = null
                             }
                         }
                     )
                 }
             }
         } else {
+            val copiedToast = when (lang) {
+                "uz" -> "Mashg'ulot nusxalandi"
+                "en" -> "Workout copied"
+                else -> "Тренировка скопирована"
+            }
             itemsIndexed(
                 items = shownWorkouts,
                 key = { idx, it -> "${it.id}_$idx" },
@@ -337,23 +411,29 @@ fun HistoryScreen(
                 CompletedWorkoutCard(
                     workout = workout,
                     tz = tz,
+                    lang = lang,
                     isExpanded = state.expandedWorkoutId == workout.id,
                     deleteLabel = strings.delete,
                     onToggleExpand = { onAction(HistoryUiAction.OnToggleWorkoutExpand(workout.id)) },
                     onRepeat = { onAction(HistoryUiAction.OnRepeatWorkout(workout)) },
                     onShare = {
-                        val shareText = formatWorkoutShareSummary(workout, tz)
+                        val shareText = formatWorkoutShareSummary(workout, tz, lang)
                         clipboard.setText(AnnotatedString(shareText))
-                        PlatformBridge.showToast("Тренировка скопирована")
+                        PlatformBridge.showToast(copiedToast)
                     },
                     onDelete = { workoutPendingDelete = workout }
                 )
             }
 
-            if (monthWorkouts.size > shownWorkouts.size) {
+            if (filteredWorkouts.size > shownWorkouts.size) {
+                val showMoreLabel = when (lang) {
+                    "uz" -> "Yana ko'rsatish (${filteredWorkouts.size - shownWorkouts.size})"
+                    "en" -> "Show More (${filteredWorkouts.size - shownWorkouts.size})"
+                    else -> "Показать ещё (${filteredWorkouts.size - shownWorkouts.size})"
+                }
                 item(key = "load_more_btn", contentType = "load_more") {
                     GymOutlineButton(
-                        text = "Показать ещё (${monthWorkouts.size - shownWorkouts.size})",
+                        text = showMoreLabel,
                         onClick = { visibleLimit += 6 },
                         fillWidth = true
                     )
@@ -492,6 +572,7 @@ fun HistoryScreen(
 private fun CompletedWorkoutCard(
     workout: Workout,
     tz: TimeZone,
+    lang: String,
     isExpanded: Boolean,
     deleteLabel: String,
     onToggleExpand: () -> Unit,
@@ -499,18 +580,34 @@ private fun CompletedWorkoutCard(
     onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val strings = LocalDudaStrings.current
     val wDate = workoutLocalDate(workout, tz)
-    val dateLabel = if (wDate != null) formatFullRuDate(wDate) else workout.startedAt.take(10)
-    val displayTitle = workout.title.ifBlank { "Силовая тренировка" }
+    val dateLabel = if (wDate != null) formatFullDate(wDate, lang) else workout.startedAt.take(10)
+    val fallbackTitle = when (lang) {
+        "uz" -> "Mashg'ulot"
+        "en" -> "Workout"
+        else -> "Силовая тренировка"
+    }
+    val displayTitle = workout.title.ifBlank { fallbackTitle }
     val setsCount = remember(workout) {
         workout.exercises.sumOf { ex -> ex.sets.count { it.isCompleted } }
             .let { if (it > 0) it else workout.completedSetsCount.coerceAtLeast(workout.exercises.sumOf { e -> e.sets.size }) }
     }
-    val durationLabel = remember(workout.durationSeconds) {
-        formatDurationCompact(workout.durationSeconds)
+    val durationLabel = remember(workout.durationSeconds, workout.startedAt, workout.finishedAt, lang) {
+        formatDurationCompact(resolveWorkoutDurationSeconds(workout), lang)
     }
-    val volumeLabel = remember(workout.totalVolume) {
-        formatTonsOrKg(workout.totalVolume)
+    val volumeLabel = remember(workout.totalVolume, lang) {
+        formatTonsOrKg(workout.totalVolume, lang)
+    }
+    val detailsLabel = when (lang) {
+        "uz" -> "Tafsilot"
+        "en" -> "Details"
+        else -> "Детали"
+    }
+    val shareLabel = when (lang) {
+        "uz" -> "Ulashish"
+        "en" -> "Share"
+        else -> "Поделиться"
     }
 
     GymCard {
@@ -552,7 +649,7 @@ private fun CompletedWorkoutCard(
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(
-                    text = if (isExpanded) "Свернуть" else "Детали",
+                    text = if (isExpanded) strings.commonMinimize else detailsLabel,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isExpanded) AccentLime else TextSecondary
@@ -566,19 +663,19 @@ private fun CompletedWorkoutCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             WorkoutInlineStat(
-                label = "Время",
+                label = strings.summaryDurationLabel,
                 value = durationLabel,
                 valueColor = TextPrimary,
                 modifier = Modifier.weight(1f)
             )
             WorkoutInlineStat(
-                label = "Объём",
+                label = strings.dashboardVolume,
                 value = volumeLabel,
                 valueColor = AccentLime,
                 modifier = Modifier.weight(1f)
             )
             WorkoutInlineStat(
-                label = "Сеты",
+                label = strings.dashboardSetsShort.replaceFirstChar { it.uppercase() },
                 value = "$setsCount",
                 valueColor = TextPrimary,
                 modifier = Modifier.weight(1f)
@@ -589,8 +686,13 @@ private fun CompletedWorkoutCard(
         AnimatedVisibility(visible = isExpanded) {
             GymInnerWell {
                 workout.exercises.forEachIndexed { exIdx, ex ->
-                    val exVol = ex.sets.filter { it.isCompleted }.sumOf { it.weightKg * it.reps }
-                        .let { if (it > 0.0) it else ex.sets.sumOf { s -> s.weightKg * s.reps } }
+                    val isDurationOnly = SimpleWorkoutMath.isDurationOnlyExercise(ex.measurementType)
+                    val isCardio = SimpleWorkoutMath.isCardioOrDurationExercise(ex.measurementType, ex.primaryMuscleGroup)
+                    val isBodyweight = SimpleWorkoutMath.isBodyweightExercise(ex.measurementType, ex.equipment)
+                    val exVol = if (isCardio) 0.0 else {
+                        ex.sets.filter { it.isCompleted }.sumOf { it.weightKg * it.reps }
+                            .let { if (it > 0.0) it else ex.sets.sumOf { s -> s.weightKg * s.reps } }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -616,8 +718,13 @@ private fun CompletedWorkoutCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val subLine = if (isCardio) {
+                                "${ex.sets.size} ${strings.dashboardSetsShort}"
+                            } else {
+                                "${ex.sets.size} ${strings.dashboardSetsShort} · ${formatSpacedInt(exVol)} ${strings.unitKg}"
+                            }
                             Text(
-                                text = "${ex.sets.size} подх. · ${formatSpacedInt(exVol)} кг",
+                                text = subLine,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextSecondary,
@@ -633,6 +740,12 @@ private fun CompletedWorkoutCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             ex.sets.forEach { s ->
+                                val chipLabel = when {
+                                    isDurationOnly -> "${s.setNumber} · ${s.reps} ${strings.unitSec}"
+                                    isCardio -> "${s.setNumber} · ${formatCleanKg(s.weightKg)} ${strings.unitKm} · ${s.reps} ${strings.unitMin}"
+                                    isBodyweight && s.weightKg <= 0.0 -> "${s.setNumber} · × ${s.reps}"
+                                    else -> "${s.setNumber} · ${formatCleanKg(s.weightKg)} ${strings.unitKg} × ${s.reps}"
+                                }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
@@ -640,7 +753,7 @@ private fun CompletedWorkoutCard(
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Text(
-                                        text = "${s.setNumber} · ${formatCleanKg(s.weightKg)} кг × ${s.reps}",
+                                        text = chipLabel,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TextSoft,
@@ -667,12 +780,12 @@ private fun CompletedWorkoutCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             GymPrimaryButton(
-                text = "Повторить",
+                text = strings.historyRepeatWorkoutBtn,
                 onClick = onRepeat,
                 modifier = Modifier.weight(1.2f)
             )
             GymOutlineButton(
-                text = "Поделиться",
+                text = shareLabel,
                 onClick = onShare,
                 modifier = Modifier.weight(1f)
             )
@@ -723,13 +836,37 @@ private fun HistoryMonthCalendarCard(
     monthStart: LocalDate,
     today: LocalDate,
     selectedDate: LocalDate?,
+    lang: String,
+    clearFilterLabel: String,
     workoutDates: Set<LocalDate>,
     onPrevMonth: () -> Unit,
     onToday: () -> Unit,
     onNextMonth: () -> Unit,
+    onClearDateFilter: () -> Unit,
     onSelectDate: (LocalDate) -> Unit
 ) {
-    val monthTitle = formatMonthYearRu(monthStart.year, monthStart.monthNumber)
+    val monthTitle = formatMonthYear(monthStart.year, monthStart.monthNumber, lang)
+    val todayBtnLabel = when (lang) {
+        "uz" -> "Bugun"
+        "en" -> "Today"
+        else -> "Сегодня"
+    }
+    val weekdays = when (lang) {
+        "uz" -> listOf("Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya")
+        "en" -> listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+        else -> listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+    }
+    val legendHint = when (lang) {
+        "uz" -> "Mashg'ulot kunlari belgilangan · saralash uchun bosing"
+        "en" -> "Workout days highlighted · tap a date to filter"
+        else -> "Дни с тренировкой отмечены · нажмите дату для фильтра"
+    }
+    val selectedPrefix = when (lang) {
+        "uz" -> "Tanlangan"
+        "en" -> "Filtered"
+        else -> "Выбрано"
+    }
+
     val daysInMonth = remember(monthStart) {
         monthStart.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).dayOfMonth
     }
@@ -766,7 +903,7 @@ private fun HistoryMonthCalendarCard(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CalendarNavChip(text = "←", onClick = onPrevMonth)
-                CalendarNavChip(text = "Сегодня", onClick = onToday)
+                CalendarNavChip(text = todayBtnLabel, onClick = onToday)
                 CalendarNavChip(text = "→", onClick = onNextMonth)
             }
         }
@@ -776,7 +913,7 @@ private fun HistoryMonthCalendarCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { wd ->
+            weekdays.forEach { wd ->
                 Text(
                     text = wd,
                     fontSize = 12.sp,
@@ -852,7 +989,8 @@ private fun HistoryMonthCalendarCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
                 Box(
                     modifier = Modifier
@@ -862,13 +1000,16 @@ private fun HistoryMonthCalendarCard(
                 )
                 Text(
                     text = if (selectedDate != null) {
-                        "Выбрано: ${formatFullRuDate(selectedDate)}"
+                        "$selectedPrefix: ${formatFullDate(selectedDate, lang)}"
                     } else {
-                        "Дни с тренировкой отмечены фиолетовым"
+                        legendHint
                     },
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
+            }
+            if (selectedDate != null) {
+                CalendarNavChip(text = clearFilterLabel, onClick = onClearDateFilter)
             }
         }
     }
@@ -902,6 +1043,8 @@ private fun HistoryYearlyHeatmapCard(
     today: LocalDate,
     tz: TimeZone
 ) {
+    val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val workoutsCountByDate = remember(workouts) {
         val map = mutableMapOf<LocalDate, Int>()
         workouts.forEach { w ->
@@ -925,10 +1068,16 @@ private fun HistoryYearlyHeatmapCard(
         }
     }
 
+    val subtitle52 = when (lang) {
+        "uz" -> "So'nggi 52 haftadagi faollik"
+        "en" -> "Activity over the past 52 weeks"
+        else -> "Активность за последние 52 недели"
+    }
+
     GymCard {
-        GymSectionTitle(title = "Год в тренировках")
+        GymSectionTitle(title = strings.consistencyHeatmap)
         Text(
-            text = "Активность за последние 52 недели",
+            text = subtitle52,
             fontSize = 13.sp,
             color = TextSecondary
         )
@@ -975,7 +1124,7 @@ private fun HistoryYearlyHeatmapCard(
                         .background(DarkSurfaceHigh)
                 )
                 Text(
-                    text = "Отдых",
+                    text = strings.historyLess,
                     fontSize = 12.sp,
                     color = TextMuted
                 )
@@ -991,7 +1140,7 @@ private fun HistoryYearlyHeatmapCard(
                         .background(AccentLime)
                 )
                 Text(
-                    text = "Тренировка",
+                    text = strings.historyMore,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = AccentLime
@@ -1001,28 +1150,41 @@ private fun HistoryYearlyHeatmapCard(
     }
 }
 
-private fun formatDurationCompact(durationSeconds: Long): String {
-    if (durationSeconds <= 0L) return "45 мин"
+private fun resolveWorkoutDurationSeconds(workout: Workout): Long {
+    if (workout.durationSeconds > 0L) return workout.durationSeconds
+    val fin = workout.finishedAt
+    if (workout.startedAt.isNotBlank() && !fin.isNullOrBlank()) {
+        val diff = runCatching {
+            (Instant.parse(fin).toEpochMilliseconds() - Instant.parse(workout.startedAt).toEpochMilliseconds()) / 1000L
+        }.getOrDefault(0L)
+        if (diff > 0L) return diff
+    }
+    return 0L
+}
+
+private fun formatDurationCompact(durationSeconds: Long, lang: String): String {
+    if (durationSeconds <= 0L) return "—"
     val totalMin = (durationSeconds / 60L).coerceAtLeast(1L)
     val hrs = totalMin / 60L
     val mins = totalMin % 60L
-    return if (hrs > 0L) {
-        "${hrs}ч ${mins}м"
-    } else {
-        "$totalMin мин"
+    return when (lang) {
+        "en" -> if (hrs > 0L) "${hrs}h ${mins}m" else "$totalMin min"
+        "uz" -> if (hrs > 0L) "${hrs}s ${mins}daq" else "$totalMin daq"
+        else -> if (hrs > 0L) "${hrs}ч ${mins}м" else "$totalMin мин"
     }
 }
 
-private fun formatWorkoutShareSummary(workout: Workout, tz: TimeZone): String {
+private fun formatWorkoutShareSummary(workout: Workout, tz: TimeZone, lang: String): String {
     val d = workoutLocalDate(workout, tz)
-    val dateStr = if (d != null) formatFullRuDate(d) else ""
-    val title = workout.title.ifBlank { "Тренировка" }
+    val dateStr = if (d != null) formatFullDate(d, lang) else ""
+    val title = workout.title.ifBlank { "duda.uz" }
+    val dur = formatDurationCompact(resolveWorkoutDurationSeconds(workout), lang)
     return buildString {
         appendLine("$title · $dateStr")
-        appendLine("Объём: ${formatTonsOrKg(workout.totalVolume)} · Время: ${formatDurationCompact(workout.durationSeconds)}")
+        appendLine("${formatTonsOrKg(workout.totalVolume, lang)} · $dur")
         workout.exercises.forEach { ex ->
             val name = ex.exerciseName.ifBlank { ex.exercise.name }
-            appendLine("• $name (${ex.sets.size} подх.)")
+            appendLine("• $name (${ex.sets.size})")
         }
     }.trim()
 }
@@ -1041,30 +1203,61 @@ private fun workoutLocalDate(workout: Workout, tz: TimeZone): LocalDate? {
     }
 }
 
-private fun formatMonthYearRu(year: Int, monthNumber: Int): String {
-    val months = listOf(
-        "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
-        "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
-    )
+private fun formatMonthYear(year: Int, monthNumber: Int, lang: String): String {
+    val months = when (lang) {
+        "uz" -> listOf(
+            "Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun",
+            "Iyul", "Avgust", "Sentyabr", "Oktyabr", "Noyabr", "Dekabr"
+        )
+        "en" -> listOf(
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        )
+        else -> listOf(
+            "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+            "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
+        )
+    }
     val name = months.getOrElse(monthNumber - 1) { "" }
     return "$name $year"
 }
 
-private fun formatFullRuDate(date: LocalDate): String {
-    val monthsGenitive = listOf(
-        "января", "февраля", "марта", "апреля", "мая", "июня",
-        "июля", "августа", "сентября", "октября", "ноября", "декабря"
-    )
-    val m = monthsGenitive.getOrElse(date.monthNumber - 1) { "" }
-    return "${date.dayOfMonth} $m ${date.year}"
+private fun formatFullDate(date: LocalDate, lang: String): String {
+    return when (lang) {
+        "uz" -> {
+            val months = listOf(
+                "yanvar", "fevral", "mart", "aprel", "may", "iyun",
+                "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"
+            )
+            val m = months.getOrElse(date.monthNumber - 1) { "" }
+            "${date.dayOfMonth}-$m ${date.year}"
+        }
+        "en" -> {
+            val months = listOf(
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+            )
+            val m = months.getOrElse(date.monthNumber - 1) { "" }
+            "$m ${date.dayOfMonth}, ${date.year}"
+        }
+        else -> {
+            val monthsGenitive = listOf(
+                "января", "февраля", "марта", "апреля", "мая", "июня",
+                "июля", "августа", "сентября", "октября", "ноября", "декабря"
+            )
+            val m = monthsGenitive.getOrElse(date.monthNumber - 1) { "" }
+            "${date.dayOfMonth} $m ${date.year}"
+        }
+    }
 }
 
-private fun formatTonsOrKg(kg: Double): String {
+private fun formatTonsOrKg(kg: Double, lang: String): String {
     return if (kg >= 1000.0) {
         val tons = round((kg / 1000.0) * 10.0) / 10.0
-        "${tons.toString().replace('.', ',')} т"
+        val raw = if (tons % 1.0 == 0.0) "${tons.toInt()}" else tons.toString()
+        if (lang == "en") "$raw t" else "${raw.replace('.', ',')} т"
     } else {
-        "${round(kg).toInt()} кг"
+        if (lang == "en") "${round(kg).toInt()} kg" else "${round(kg).toInt()} кг"
     }
 }
 

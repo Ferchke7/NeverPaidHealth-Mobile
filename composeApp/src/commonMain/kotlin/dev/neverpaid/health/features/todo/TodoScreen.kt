@@ -92,6 +92,7 @@ import dev.neverpaid.health.core.designsystem.TextSoft
 import dev.neverpaid.health.core.i18n.DudaStrings
 import dev.neverpaid.health.core.i18n.LocalDudaStrings
 import dev.neverpaid.health.core.platform.PlatformBridge
+import dev.neverpaid.health.core.storage.DudaLocalStorage
 import dev.neverpaid.health.data.catalog.StandardHabitsCatalog
 import dev.neverpaid.health.domain.model.SaveTodoRequestDto
 import dev.neverpaid.health.domain.model.TodoTask
@@ -144,26 +145,19 @@ fun TodoScreen(
     val lang = strings.languageCode
 
     var showHabitsSection by rememberSaveable { mutableStateOf(false) }
-    var habits by remember { mutableStateOf(StandardHabitsCatalog.standardPresets.take(4)) }
-    var inlineEditingTask by remember { mutableStateOf<TodoTask?>(null) }
+    var habits by remember {
+        mutableStateOf(
+            DudaLocalStorage.getAthleteHabits() ?: StandardHabitsCatalog.standardPresets.take(4)
+        )
+    }
 
     val ft = state.focusTimer
     val isFocusActive = ft.isActive
-    val effectiveMode = if (isFocusActive) ft.mode else state.selectedFocusMode
-    val effectivePhase = if (isFocusActive) ft.pomodoroPhase else state.selectedFocusPhase
-    val isTimerRunning = isFocusActive && ft.isRunning
-    val soundEnabled = ft.soundEnabled
-
-    // Keep inline edit selection synchronized if task is updated/deleted
-    LaunchedEffect(state.allTasks) {
-        val currentEdit = inlineEditingTask
-        if (currentEdit != null) {
-            inlineEditingTask = state.allTasks.firstOrNull { it.id == currentEdit.id }
-        }
-    }
-
     val activeDate = state.selectedDate.ifBlank { currentTodayIso() }
     val todayIso = remember { currentTodayIso() }
+    val loggedFocusMinutes = remember(state.activityLogs) {
+        state.activityLogs.sumOf { it.durationMinutes }
+    }
 
     Column(
         modifier = modifier
@@ -173,25 +167,13 @@ fun TodoScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
+                start = 16.dp,
+                end = 16.dp,
                 top = 8.dp,
                 bottom = 32.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "page_header", contentType = "header") {
-                RoyalHeroCard(bottomExtraPadding = 20.dp) {
-                    Text(
-                        text = strings.todoTitle,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = (-0.7).sp,
-                        color = InkWhite
-                    )
-                }
-            }
-
             if (state.isLoading && state.allTasks.isEmpty()) {
                 item(key = "loading_card", contentType = "loading") {
                     GymLoadingCard(
@@ -378,7 +360,7 @@ fun TodoScreen(
                             habits = habits,
                             currentDateIso = activeDate,
                             onToggleHabitToday = { habitId ->
-                                habits = habits.map { item ->
+                                val nextHabits = habits.map { item ->
                                     if (item.id == habitId) {
                                         val updatedDates = if (activeDate in item.completedDates) {
                                             item.completedDates - activeDate
@@ -390,10 +372,14 @@ fun TodoScreen(
                                         item
                                     }
                                 }
+                                habits = nextHabits
+                                DudaLocalStorage.setAthleteHabits(nextHabits)
                             },
                             onAddHabitPreset = { preset ->
                                 if (habits.none { it.id == preset.id }) {
-                                    habits = habits + preset
+                                    val nextHabits = habits + preset
+                                    habits = nextHabits
+                                    DudaLocalStorage.setAthleteHabits(nextHabits)
                                 }
                             }
                         )
@@ -409,7 +395,7 @@ fun TodoScreen(
                                 "en" -> "Daily Tasks"
                                 else -> "Задачи дня"
                             },
-                            actionLabel = "+ ${strings.todoAddTask}",
+                            actionLabel = strings.todoAddTask,
                             onAction = { onAction(TodoUiAction.OnOpenTaskModal(null)) }
                         )
 
@@ -464,7 +450,7 @@ fun TodoScreen(
                                         isCompleted = isCompleted,
                                         lang = lang,
                                         onToggle = { onAction(TodoUiAction.OnToggleTask(task.id)) },
-                                        onEdit = { inlineEditingTask = task },
+                                        onEdit = { onAction(TodoUiAction.OnOpenTaskModal(task)) },
                                         onMoveTomorrow = {
                                             val nextDate = shiftIsoDate(
                                                 task.scheduledDate.ifBlank { activeDate },
@@ -502,194 +488,51 @@ fun TodoScreen(
                         }
 
                         GymPrimaryButton(
-                            text = "+ ${strings.todoAddTask}",
+                            text = strings.todoAddTask,
                             onClick = { onAction(TodoUiAction.OnOpenTaskModal(null)) },
                             fillWidth = true
                         )
                     }
                 }
 
-                // Inline Task Editor Card
-                inlineEditingTask?.let { editing ->
-                    item(key = "inline_task_editor_${editing.id}", contentType = "inline_editor") {
-                        InlineTaskEditorCard(
-                            task = editing,
-                            strings = strings,
-                            onSave = { request ->
-                                onAction(TodoUiAction.OnSaveTask(request, editing.id))
-                                inlineEditingTask = null
-                            },
-                            onDelete = {
-                                onAction(TodoUiAction.OnDeleteTask(editing.id))
-                                inlineEditingTask = null
-                            },
-                            onCancel = { inlineEditingTask = null }
-                        )
-                    }
-                }
-
-                // Focus Timer Card
-                item(key = "focus_timer_card", contentType = "focus_timer") {
+                // Compact Focus Quick Launch & Sound Preset Strip (opens Global Focus Modal)
+                item(key = "focus_quick_card", contentType = "focus_timer") {
                     GymCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = when (lang) {
-                                    "uz" -> "Fokus vaqti"
-                                    "en" -> "Focus Timer"
-                                    else -> "Таймер фокуса"
-                                },
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = (-0.4).sp,
-                                color = TextPrimary
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (soundEnabled) AccentLimeSubtle else DarkSurfaceHigh)
-                                    .clickable {
-                                        val nextSound = !soundEnabled
-                                        onAction(TodoUiAction.OnToggleFocusSound(nextSound))
-                                        if (nextSound) {
-                                            onAction(TodoUiAction.OnPreviewFocusAlarm)
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = when (lang) {
-                                        "uz" -> if (soundEnabled) "Ovoz: yoq." else "Ovoz: o'ch."
-                                        "en" -> if (soundEnabled) "Sound: ON" else "Sound: OFF"
-                                        else -> if (soundEnabled) "Звук: вкл." else "Звук: выкл."
+                                    text = strings.todoPomodoroTitle,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = if (isFocusActive) {
+                                        val remOrElapsed = if (ft.mode == "stopwatch") ft.secondsElapsedTotal else ft.secondsRemaining
+                                        "${ft.taskTitle.ifBlank { strings.focusSessionDefault }} · ${formatMmSs(remOrElapsed)}"
+                                    } else {
+                                        "${strings.todoFocusMinutesLabel}: $loggedFocusMinutes ${strings.unitMin}"
                                     },
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (soundEnabled) AccentLime else TextMuted
-                                )
-                            }
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            GymPillTab(
-                                text = when (lang) { "uz" -> "Pomodoro"; "en" -> "Pomodoro"; else -> "Помодоро" },
-                                selected = effectiveMode == "pomodoro",
-                                onClick = { onAction(TodoUiAction.OnSelectFocusCardMode("pomodoro")) }
-                            )
-                            GymPillTab(
-                                text = when (lang) { "uz" -> "Taymer"; "en" -> "Timer"; else -> "Таймер" },
-                                selected = effectiveMode == "target_timer",
-                                onClick = { onAction(TodoUiAction.OnSelectFocusCardMode("target_timer")) }
-                            )
-                            GymPillTab(
-                                text = when (lang) { "uz" -> "Sekundomer"; "en" -> "Stopwatch"; else -> "Секундомер" },
-                                selected = effectiveMode == "stopwatch",
-                                onClick = { onAction(TodoUiAction.OnSelectFocusCardMode("stopwatch")) }
-                            )
-                        }
-
-                        if (effectiveMode == "pomodoro") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GymPillTab(
-                                    text = when (lang) { "uz" -> "Ish 25m"; "en" -> "Work 25m"; else -> "Работа 25м" },
-                                    selected = effectivePhase == "work",
-                                    onClick = { onAction(TodoUiAction.OnSelectFocusCardPhase("work")) }
-                                )
-                                GymPillTab(
-                                    text = when (lang) { "uz" -> "Tanaffus 5m"; "en" -> "Break 5m"; else -> "Перерыв 5м" },
-                                    selected = effectivePhase != "work",
-                                    onClick = { onAction(TodoUiAction.OnSelectFocusCardPhase("short_break")) }
-                                )
-                            }
-                        }
-
-                        val displayedSeconds = when {
-                            effectiveMode == "stopwatch" -> if (isFocusActive) ft.secondsElapsedTotal else 0
-                            isFocusActive -> ft.secondsRemaining
-                            effectiveMode == "target_timer" -> 15 * 60
-                            effectivePhase != "work" -> 5 * 60
-                            else -> 25 * 60
-                        }
-
-                        val statusText = when {
-                            isFocusActive && ft.taskTitle.isNotBlank() -> ft.taskTitle
-                            effectiveMode == "stopwatch" -> when (lang) {
-                                "uz" -> "Sekundomer"
-                                "en" -> "Stopwatch"
-                                else -> "Секундомер"
-                            }
-                            effectivePhase == "work" -> when (lang) {
-                                "uz" -> "Ish sessiyasi (25 min)"
-                                "en" -> "Work session (25 min)"
-                                else -> "Рабочая сессия (25 мин)"
-                            }
-                            else -> when (lang) {
-                                "uz" -> "Tanaffus (5 min)"
-                                "en" -> "Break (5 min)"
-                                else -> "Перерыв (5 мин)"
-                            }
-                        }
-
-                        GymInnerWell(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = formatMmSs(displayedSeconds),
-                                    fontSize = 56.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = (-1.5).sp,
-                                    color = if (isTimerRunning) AccentLime else TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isFocusActive) AccentLime else TextSecondary,
                                     style = TextStyle(fontFeatureSettings = "tnum")
                                 )
-                                Text(
-                                    text = statusText,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                            Spacer(modifier = Modifier.width(10.dp))
                             GymPrimaryButton(
-                                text = when {
-                                    isTimerRunning -> when (lang) { "uz" -> "Faol"; "en" -> "Running"; else -> "Идёт" }
-                                    isFocusActive -> when (lang) { "uz" -> "Davom"; "en" -> "Resume"; else -> "Старт" }
-                                    else -> strings.todoPomodoroStart
-                                },
-                                onClick = { onAction(TodoUiAction.OnStartOrResumeFocusCard) },
-                                enabled = !isTimerRunning,
-                                modifier = Modifier.weight(1.2f)
-                            )
-                            GymOutlineButton(
-                                text = strings.todoPomodoroPause,
-                                onClick = { onAction(TodoUiAction.OnPauseFocusCard) },
-                                enabled = isTimerRunning,
-                                modifier = Modifier.weight(1f)
-                            )
-                            GymOutlineButton(
-                                text = strings.todoPomodoroReset,
-                                onClick = { onAction(TodoUiAction.OnResetFocusCard) },
-                                modifier = Modifier.weight(1f)
+                                text = if (isFocusActive) strings.commonExpand else "25 ${strings.unitMin}",
+                                onClick = {
+                                    if (isFocusActive) {
+                                        onAction(TodoUiAction.OnStartOrResumeFocusCard)
+                                    } else {
+                                        onAction(TodoUiAction.OnStartFocusTimer(null))
+                                    }
+                                }
                             )
                         }
 
@@ -697,10 +540,10 @@ fun TodoScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(CrimsonRed)
                                     .clickable { onAction(TodoUiAction.OnStopFocusAlarm) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -723,33 +566,6 @@ fun TodoScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.focusSoundPresetLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextSecondary
-                            )
-                            Text(
-                                text = if (state.isFocusAlarmRinging) strings.focusStopAlarmBtn else strings.focusTestSoundBtn,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (state.isFocusAlarmRinging) CrimsonRed else AccentLime,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (state.isFocusAlarmRinging) CrimsonRed.copy(alpha = 0.14f) else AccentLimeSubtle)
-                                    .clickable {
-                                        if (state.isFocusAlarmRinging) onAction(TodoUiAction.OnStopFocusAlarm)
-                                        else onAction(TodoUiAction.OnPreviewFocusAlarm)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -770,32 +586,11 @@ fun TodoScreen(
                     }
                 }
 
-                // Activity Log Card
-                item(key = "activity_log_card", contentType = "activity_log") {
-                    GymCard {
-                        GymSectionTitle(
-                            title = when (lang) {
-                                "uz" -> "Faoliyat jurnali"
-                                "en" -> "Activity Log"
-                                else -> "Журнал активности"
-                            }
-                        )
-
-                        val completedForDay = state.tasksForSelectedDate.filter { it.isCompletedOn(activeDate) }
-
-                        if (state.activityLogs.isEmpty() && completedForDay.isEmpty()) {
-                            GymInnerWell {
-                                Text(
-                                    text = when (lang) {
-                                        "uz" -> "Hozircha yozuvlar yo'q"
-                                        "en" -> "No activity entries yet"
-                                        else -> "Пока нет записей активности"
-                                    },
-                                    fontSize = 14.sp,
-                                    color = TextSecondary
-                                )
-                            }
-                        } else {
+                // Activity Log Card (only logged focus sessions — no duplicate task rows)
+                if (state.activityLogs.isNotEmpty()) {
+                    item(key = "activity_log_card", contentType = "activity_log") {
+                        GymCard {
+                            GymSectionTitle(title = strings.todoActivityLogTitle)
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 state.activityLogs.take(8).forEach { log ->
                                     val timeLabel = log.startedAt
@@ -834,56 +629,11 @@ fun TodoScreen(
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = if (log.durationMinutes > 0) "${log.durationMinutes} мин" else log.actionType,
+                                            text = if (log.durationMinutes > 0) "${log.durationMinutes} ${strings.unitMin}" else log.actionType,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = TextSecondary,
                                             style = TextStyle(fontFeatureSettings = "tnum")
-                                        )
-                                    }
-                                }
-
-                                completedForDay.take(5).forEach { task ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(DarkSurfaceHigh)
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.weight(1f),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Text(
-                                                text = task.scheduledTime.ifBlank { "✓" },
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Black,
-                                                color = AccentLime,
-                                                style = TextStyle(fontFeatureSettings = "tnum")
-                                            )
-                                            Text(
-                                                text = task.title,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = TextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = when (lang) {
-                                                "uz" -> "Bajarildi"
-                                                "en" -> "Done"
-                                                else -> "Выполнена"
-                                            },
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AccentLime
                                         )
                                     }
                                 }

@@ -1,7 +1,13 @@
 package dev.neverpaid.health.domain.model
 
+import kotlinx.datetime.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+
+internal fun parseIsoToEpochMs(iso: String?): Long {
+    if (iso.isNullOrBlank()) return 0L
+    return runCatching { Instant.parse(iso.trim()).toEpochMilliseconds() }.getOrDefault(0L)
+}
 
 // ============================================================================
 // 1. IDENTITY & AUTHENTICATION
@@ -16,9 +22,9 @@ data class UserProfileDto(
     @SerialName("unit_preference") val unitPreference: String = "kg",
     @SerialName("created_at") val createdAt: String? = null,
     // Extended local athlete stats (matching web authStore.ts)
-    @SerialName("height_cm") val heightCm: Double? = 178.0,
+    @SerialName("height_cm") val heightCm: Double? = null,
     @SerialName("weight_kg") val weightKg: Double? = null,
-    @SerialName("target_weight_kg") val targetWeightKg: Double? = 75.0,
+    @SerialName("target_weight_kg") val targetWeightKg: Double? = null,
     @SerialName("gender") val gender: String = "male",
     @SerialName("diet_goal") val dietGoal: String = "maintain",
     @SerialName("target_calories") val targetCalories: Int = 2500,
@@ -29,6 +35,20 @@ data class UserProfileDto(
     val name: String
         get() = displayName.ifBlank { email.substringBefore("@").ifBlank { "Athlete" } }
 }
+
+@Serializable
+data class UpdateProfileMeRequestDto(
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("height_cm") val heightCm: Double? = null,
+    @SerialName("age") val age: Int? = null,
+    @SerialName("gender") val gender: String? = null,
+    @SerialName("target_weight_kg") val targetWeightKg: Double? = null,
+    @SerialName("calorie_target") val calorieTarget: Int? = null,
+    @SerialName("protein_target_g") val proteinTargetG: Int? = null,
+    @SerialName("carbs_target_g") val carbsTargetG: Int? = null,
+    @SerialName("fat_target_g") val fatTargetG: Int? = null,
+    @SerialName("water_goal_ml") val waterGoalMl: Int? = null
+)
 
 @Serializable
 data class AuthResponseDto(
@@ -83,18 +103,24 @@ data class SaveExerciseRequestDto(
     @SerialName("primary_muscle_group") val primaryMuscleGroup: String = "chest",
     @SerialName("secondary_muscle_groups") val secondaryMuscleGroups: List<String> = emptyList(),
     @SerialName("equipment") val equipment: String = "barbell",
-    @SerialName("measurement_type") val measurementType: String = "weight_reps"
+    @SerialName("measurement_type") val measurementType: String = "weight_reps",
+    @SerialName("category") val category: String = "compound",
+    @SerialName("instructions") val instructions: List<String> = emptyList()
 ) {
     constructor(
         name: String,
         primaryMuscle: String,
         equipment: String = "barbell",
         category: String = "compound",
-        instructions: String = ""
+        instructions: String = "",
+        measurementType: String = "weight_reps"
     ) : this(
         name = name,
         primaryMuscleGroup = primaryMuscle,
-        equipment = equipment
+        equipment = equipment,
+        measurementType = measurementType,
+        category = category,
+        instructions = instructions.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
     )
 }
 
@@ -245,9 +271,9 @@ data class Workout(
     @SerialName("completed_sets_count") val completedSetsCount: Int = 0,
     @SerialName("exercises") val exercises: List<WorkoutExercise> = emptyList(),
     @SerialName("notes") val notes: String = "",
-    @SerialName("start_time_epoch_ms") val startTimeEpochMs: Long = 0L,
-    @SerialName("end_time_epoch_ms") val endTimeEpochMs: Long? = null,
-    @SerialName("is_finished") val isFinished: Boolean = false
+    @SerialName("start_time_epoch_ms") val startTimeEpochMs: Long = parseIsoToEpochMs(startedAt),
+    @SerialName("end_time_epoch_ms") val endTimeEpochMs: Long? = finishedAt?.takeIf { it.isNotBlank() }?.let { parseIsoToEpochMs(it).takeIf { ms -> ms > 0L } },
+    @SerialName("is_finished") val isFinished: Boolean = status.lowercase() in setOf("completed", "finished") || !finishedAt.isNullOrBlank()
 ) {
     constructor(
         id: String,
@@ -268,6 +294,7 @@ data class Workout(
         programId = programId,
         programDayNumber = programDayNumber,
         name = title,
+        status = if (isFinished) "completed" else "in_progress",
         durationSeconds = durationSeconds,
         totalVolumeKg = totalVolumeKg,
         exercises = exercises,
@@ -280,7 +307,8 @@ data class Workout(
     val title: String get() = name
     val totalVolume: Double
         get() = if (totalVolumeKg > 0.0) totalVolumeKg else exercises.sumOf { ex ->
-            ex.sets.filter { it.isCompleted }.sumOf { it.weightKg * it.reps }
+            if (dev.neverpaid.health.core.math.SimpleWorkoutMath.isCardioOrDurationExercise(ex.exerciseName, ex.measurementType)) 0.0
+            else ex.sets.filter { it.isCompleted && it.setType != "warmup" }.sumOf { it.weightKg * it.reps }
         }
 }
 
@@ -602,19 +630,24 @@ data class FeedbackReport(
     @SerialName("id") val id: String,
     @SerialName("user_id") val userId: String? = null,
     @SerialName("author_name") val authorName: String = "Атлет",
-    @SerialName("category") val category: String = "feature",
+    @SerialName("category") val category: String = "idea",
     @SerialName("title") val title: String,
     @SerialName("description") val description: String = "",
+    @SerialName("rating") val rating: Int = 5,
     @SerialName("status") val status: String = "open",
     @SerialName("upvotes_count") val upvotesCount: Int = 0,
     @SerialName("has_upvoted") val hasUpvoted: Boolean = false,
     @SerialName("created_at") val createdAt: String = ""
 ) {
     val userName: String get() = authorName
-    val message: String get() = if (description.isNotBlank()) "$title — $description" else title
+    val message: String
+        get() = when {
+            description.isBlank() -> title
+            description.startsWith(title) -> description
+            else -> "$title — $description"
+        }
     val upvotes: Int get() = upvotesCount
     val upvotedByMe: Boolean get() = hasUpvoted
-    val rating: Int get() = 5
 }
 
 typealias FeedbackItem = FeedbackReport
@@ -625,7 +658,8 @@ data class CreateFeedbackRequestDto(
     @SerialName("category") val category: String,
     @SerialName("title") val title: String,
     @SerialName("description") val description: String,
-    @SerialName("author_name") val authorName: String
+    @SerialName("author_name") val authorName: String,
+    @SerialName("rating") val rating: Int = 5
 )
 
 // ============================================================================
@@ -879,7 +913,7 @@ data class MealLog(
     )
 
     val title: String get() = name
-    val fatsG: Int get() = fatG.toInt()
+    val fatsG: Double get() = fatG
     val proteinGrams: Double get() = proteinG
     val fatsGrams: Double get() = fatG
     val carbsGrams: Double get() = carbsG
@@ -987,8 +1021,9 @@ data class SuggestedWorkoutPlan(
 
 @Serializable
 data class CoachInsight(
-    @SerialName("readiness_score") val readinessScore: Int = 88,
+    @SerialName("readiness_score") val readinessScore: Int = 0,
     @SerialName("recovery_status") val recoveryStatus: String = "optimal",
+    @SerialName("fatigue_warning") val fatigueWarning: Boolean = false,
     @SerialName("weekly_workouts_count") val weeklyWorkoutsCount: Int = 0,
     @SerialName("weekly_volume_kg") val weeklyVolumeKg: Double = 0.0,
     @SerialName("days_since_last_train") val daysSinceLastTrain: Int = 0,
@@ -1117,7 +1152,7 @@ data class BodyMeasurement(
     @SerialName("id") val id: String = "",
     @SerialName("log_date") val logDate: String = "",
     @SerialName("weight_kg") val weightKg: Double,
-    @SerialName("height_cm") val heightCm: Double = 178.0,
+    @SerialName("height_cm") val heightCm: Double = 0.0,
     @SerialName("body_fat_percentage") val bodyFatPercent: Double? = null,
     @SerialName("waist_cm") val waistCm: Double? = null,
     @SerialName("chest_cm") val chestCm: Double? = null,
@@ -1125,17 +1160,22 @@ data class BodyMeasurement(
     @SerialName("thighs_cm") val thighsCm: Double? = null,
     @SerialName("calves_cm") val calvesCm: Double? = null,
     @SerialName("neck_cm") val neckCm: Double? = null,
+    @SerialName("hip_cm") val hipCm: Double? = null,
+    @SerialName("shoulders_cm") val shouldersCm: Double? = null,
+    @SerialName("wrist_cm") val wristCm: Double? = null,
+    @SerialName("ankle_cm") val ankleCm: Double? = null,
     @SerialName("calculated_bmi") val calculatedBmi: Double? = null,
+    @SerialName("notes") val notes: String = "",
     val dateEpochMs: Long = 0L
 ) {
     val loggedDate: String get() = logDate
     val bodyFatPercentage: Double? get() = bodyFatPercent
     val bicepsCm: Double? get() = armsCm
     val bmi: Double
-        get() = calculatedBmi ?: if (heightCm > 0) {
+        get() = calculatedBmi ?: if (heightCm > 0 && weightKg > 0) {
             val hm = heightCm / 100.0
             kotlin.math.round((weightKg / (hm * hm)) * 10.0) / 10.0
-        } else 22.0
+        } else 0.0
 }
 
 @Serializable
@@ -1147,7 +1187,14 @@ data class SaveBodyLogRequestDto(
     @SerialName("waist_cm") val waistCm: Double? = null,
     @SerialName("chest_cm") val chestCm: Double? = null,
     @SerialName("arms_cm") val armsCm: Double? = null,
-    @SerialName("neck_cm") val neckCm: Double? = null
+    @SerialName("thighs_cm") val thighsCm: Double? = null,
+    @SerialName("calves_cm") val calvesCm: Double? = null,
+    @SerialName("neck_cm") val neckCm: Double? = null,
+    @SerialName("hip_cm") val hipCm: Double? = null,
+    @SerialName("shoulders_cm") val shouldersCm: Double? = null,
+    @SerialName("wrist_cm") val wristCm: Double? = null,
+    @SerialName("ankle_cm") val ankleCm: Double? = null,
+    @SerialName("notes") val notes: String = ""
 ) {
     constructor(
         loggedDate: String,
@@ -1157,6 +1204,13 @@ data class SaveBodyLogRequestDto(
         waistCm: Double? = null,
         chestCm: Double? = null,
         bicepsCm: Double? = null,
+        thighsCm: Double? = null,
+        calvesCm: Double? = null,
+        neckCm: Double? = null,
+        hipCm: Double? = null,
+        shouldersCm: Double? = null,
+        wristCm: Double? = null,
+        ankleCm: Double? = null,
         bmi: Double? = null,
         notes: String? = null
     ) : this(
@@ -1166,7 +1220,15 @@ data class SaveBodyLogRequestDto(
         bodyFatPercentage = bodyFatPercentage,
         waistCm = waistCm,
         chestCm = chestCm,
-        armsCm = bicepsCm
+        armsCm = bicepsCm,
+        thighsCm = thighsCm,
+        calvesCm = calvesCm,
+        neckCm = neckCm,
+        hipCm = hipCm,
+        shouldersCm = shouldersCm,
+        wristCm = wristCm,
+        ankleCm = ankleCm,
+        notes = notes.orEmpty()
     )
 }
 

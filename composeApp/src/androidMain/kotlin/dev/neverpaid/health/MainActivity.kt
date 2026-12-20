@@ -6,7 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
-import dev.neverpaid.health.core.designsystem.NeverPaidHealthTheme
 import dev.neverpaid.health.core.platform.PlatformBridge
 import dev.neverpaid.health.domain.repository.NeverPaidRepository
 import dev.neverpaid.health.navigation.NeverPaidHealthApp
@@ -23,9 +22,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            NeverPaidHealthTheme {
-                NeverPaidHealthApp()
-            }
+            NeverPaidHealthApp()
         }
     }
 

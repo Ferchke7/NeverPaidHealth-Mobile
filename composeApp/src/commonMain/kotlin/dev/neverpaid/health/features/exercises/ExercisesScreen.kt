@@ -19,8 +19,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -111,11 +113,7 @@ fun ExercisesScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
-    val lang = when (strings.navWorkouts) {
-        "Mashg'ulotlar" -> "uz"
-        "Workouts" -> "en"
-        else -> "ru"
-    }
+    val lang = strings.languageCode
 
     val muscles = listOf(
         "All" to when (lang) {
@@ -152,6 +150,11 @@ fun ExercisesScreen(
             "uz" -> "Press"
             "en" -> "Core"
             else -> "Пресс"
+        },
+        "cardio" to when (lang) {
+            "uz" -> "Kardio"
+            "en" -> "Cardio"
+            else -> "Кардио"
         }
     )
     val equipments = listOf(
@@ -184,10 +187,16 @@ fun ExercisesScreen(
             "uz" -> "Tana vazni"
             "en" -> "Bodyweight"
             else -> "Свой вес"
+        },
+        "cardio" to when (lang) {
+            "uz" -> "Kardio"
+            "en" -> "Cardio"
+            else -> "Кардио"
         }
     )
 
     var showEquipFilter by remember { mutableStateOf(false) }
+    var liveMotion by remember { mutableStateOf(false) }
     var expandedTechniqueId by remember { mutableStateOf<String?>(null) }
 
     if (state.selectedExerciseDetail != null) {
@@ -221,47 +230,9 @@ fun ExercisesScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 40.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "header", contentType = "header") {
-            RoyalHeroCard(
-                modifier = Modifier.padding(bottom = 8.dp),
-                bottomExtraPadding = 20.dp
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = strings.navExercises,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-0.7).sp,
-                            color = InkWhite
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(InkWhite.copy(alpha = 0.16f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${state.exercises.size}",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
-                            color = InkWhite,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-            }
-        }
-
         item(key = "controls", contentType = "controls") {
             Column(
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -306,10 +277,10 @@ fun ExercisesScreen(
                     }
                 }
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     GymPillTab(
                         text = when (lang) {
@@ -337,6 +308,15 @@ fun ExercisesScreen(
                         },
                         selected = !state.selectedEquipment.equals("All", ignoreCase = true) || showEquipFilter,
                         onClick = { showEquipFilter = !showEquipFilter }
+                    )
+                    GymPillTab(
+                        text = when (lang) {
+                            "uz" -> "⇄ Jonli"
+                            "en" -> "⇄ Motion"
+                            else -> "⇄ Живое фото"
+                        },
+                        selected = liveMotion,
+                        onClick = { liveMotion = !liveMotion }
                     )
                 }
 
@@ -425,6 +405,7 @@ fun ExercisesScreen(
                         exercise = ex,
                         isCustom = true,
                         isExpanded = expandedTechniqueId == ex.id,
+                        liveMotion = liveMotion,
                         lang = lang,
                         onToggleTechnique = {
                             expandedTechniqueId = if (expandedTechniqueId == ex.id) null else ex.id
@@ -447,6 +428,7 @@ fun ExercisesScreen(
                         exercise = ex,
                         isCustom = false,
                         isExpanded = expandedTechniqueId == ex.id,
+                        liveMotion = liveMotion,
                         lang = lang,
                         onToggleTechnique = {
                             expandedTechniqueId = if (expandedTechniqueId == ex.id) null else ex.id
@@ -466,6 +448,7 @@ private fun ExerciseCatalogCard(
     exercise: Exercise,
     isCustom: Boolean,
     isExpanded: Boolean,
+    liveMotion: Boolean = false,
     lang: String,
     onToggleTechnique: () -> Unit,
     onAddToWorkout: () -> Unit,
@@ -491,7 +474,8 @@ private fun ExerciseCatalogCard(
                 exerciseId = exercise.id,
                 fallbackMuscle = exercise.primaryMuscle,
                 size = ExerciseThumbnailSize.MD,
-                onClick = onInspectFull
+                animate = liveMotion || isExpanded,
+                onClick = onToggleTechnique
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -531,7 +515,7 @@ private fun ExerciseCatalogCard(
                     }
                 }
                 Text(
-                    text = "${localizeMuscleName(exercise.primaryMuscle)} · ${localizeEquipmentName(exercise.equipment)}",
+                    text = "${localizeMuscleName(exercise.primaryMuscle, lang)} · ${localizeEquipmentName(exercise.equipment, lang)}",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = TextSecondary
@@ -663,11 +647,13 @@ private fun CustomExerciseEditorBottomSheet(
     onSave: (SaveExerciseRequestDto) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalDudaStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var primaryMuscle by remember { mutableStateOf(existing?.primaryMuscle ?: "chest") }
     var equipment by remember { mutableStateOf(existing?.equipment ?: "barbell") }
-    val category by remember { mutableStateOf(existing?.category ?: "compound") }
+    var measurementType by remember { mutableStateOf(existing?.measurementType ?: "weight_reps") }
+    var category by remember { mutableStateOf(existing?.category ?: "compound") }
     var instructions by remember { mutableStateOf(existing?.instructions ?: "") }
 
     val muscleChoices = listOf(
@@ -676,14 +662,22 @@ private fun CustomExerciseEditorBottomSheet(
         "legs" to when (lang) { "uz" -> "Oyoqlar"; "en" -> "Legs"; else -> "Ноги" },
         "shoulders" to when (lang) { "uz" -> "Yelkalar"; "en" -> "Shoulders"; else -> "Плечи" },
         "arms" to when (lang) { "uz" -> "Qo'llar"; "en" -> "Arms"; else -> "Руки" },
-        "core" to when (lang) { "uz" -> "Press"; "en" -> "Core"; else -> "Пресс" }
+        "core" to when (lang) { "uz" -> "Press"; "en" -> "Core"; else -> "Пресс" },
+        "cardio" to when (lang) { "uz" -> "Kardio"; "en" -> "Cardio"; else -> "Кардио" }
     )
     val equipmentChoices = listOf(
         "barbell" to when (lang) { "uz" -> "Shtanga"; "en" -> "Barbell"; else -> "Штанга" },
         "dumbbell" to when (lang) { "uz" -> "Gantel"; "en" -> "Dumbbell"; else -> "Гантели" },
         "machine" to when (lang) { "uz" -> "Trenajyor"; "en" -> "Machine"; else -> "Тренажёр" },
         "cable" to when (lang) { "uz" -> "Blok"; "en" -> "Cable"; else -> "Блок" },
-        "bodyweight" to when (lang) { "uz" -> "Tana vazni"; "en" -> "Bodyweight"; else -> "Свой вес" }
+        "bodyweight" to when (lang) { "uz" -> "Tana vazni"; "en" -> "Bodyweight"; else -> "Свой вес" },
+        "cardio" to when (lang) { "uz" -> "Kardio"; "en" -> "Cardio"; else -> "Кардио" }
+    )
+    val measurementChoices = listOf(
+        "weight_reps" to strings.exercisesMeasurementWeightReps,
+        "bodyweight_reps" to strings.exercisesMeasurementBodyweight,
+        "distance_duration" to strings.exercisesMeasurementCardio,
+        "duration" to strings.exercisesMeasurementDuration
     )
 
     ModalBottomSheet(
@@ -706,6 +700,7 @@ private fun CustomExerciseEditorBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -794,6 +789,32 @@ private fun CustomExerciseEditorBottomSheet(
                 }
             }
 
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = strings.exercisesMeasurementTypeLabel,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    measurementChoices.forEach { (key, label) ->
+                        GymPillTab(
+                            text = label,
+                            selected = measurementType == key,
+                            onClick = {
+                                measurementType = key
+                                if (key == "distance_duration" || key == "duration") {
+                                    category = "cardio"
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
             GymLabeledField(
                 label = when (lang) {
                     "uz" -> "Texnika eslatmalari"
@@ -827,7 +848,8 @@ private fun CustomExerciseEditorBottomSheet(
                             primaryMuscle = primaryMuscle,
                             equipment = equipment,
                             category = category,
-                            instructions = instructions.trim()
+                            instructions = instructions.trim(),
+                            measurementType = measurementType
                         )
                     )
                 }

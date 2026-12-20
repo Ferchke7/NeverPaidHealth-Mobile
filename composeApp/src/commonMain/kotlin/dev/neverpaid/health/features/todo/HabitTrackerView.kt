@@ -132,8 +132,13 @@ fun HabitTrackerView(
         }
 
         if (habits.isEmpty()) {
+            val lang = strings.languageCode
             GymOutlineButton(
-                text = "+ Добавить базовые привычки",
+                text = when (lang) {
+                    "uz" -> "+ Bazaviy odatlarni qo'shish"
+                    "en" -> "+ Add starter habits"
+                    else -> "+ Добавить базовые привычки"
+                },
                 onClick = { showPresetSheet = true },
                 fillWidth = true,
                 textColor = AccentLime
@@ -285,8 +290,9 @@ private fun HabitPresetsBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val strings = LocalDudaStrings.current
                 Text(
-                    text = "Шаблоны привычек",
+                    text = strings.habitsTitle,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.5).sp,

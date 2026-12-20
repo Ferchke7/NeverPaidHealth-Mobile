@@ -63,6 +63,15 @@ import dev.neverpaid.health.core.i18n.LocalDudaStrings
 import dev.neverpaid.health.data.catalog.StandardFoodCatalog
 import dev.neverpaid.health.domain.model.AthleticFoodItem
 import dev.neverpaid.health.domain.model.FoodCategory
+import kotlin.math.abs
+import kotlin.math.round
+import kotlin.math.roundToInt
+
+private fun formatFoodMacro(v: Double): String {
+    val r = round(v * 10.0) / 10.0
+    val l = r.toLong()
+    return if (abs(r - l.toDouble()) < 0.001) l.toString() else r.toString()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,6 +83,7 @@ fun FoodDatabaseBottomSheet(
     if (!isOpen) return
 
     val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var searchQuery by remember { mutableStateOf("") }
@@ -83,6 +93,37 @@ fun FoodDatabaseBottomSheet(
 
     val filteredFoods = remember(searchQuery, selectedCategory) {
         StandardFoodCatalog.search(searchQuery, selectedCategory)
+    }
+
+    val per100Subtitle = when (lang) {
+        "uz" -> "${filteredFoods.size} mahsulot · 100 g uchun"
+        "en" -> "${filteredFoods.size} items · per 100 g"
+        else -> "${filteredFoods.size} продуктов · на 100 г"
+    }
+    val searchPlaceholder = when (lang) {
+        "uz" -> "Qidiruv (tovuq, guruch, tvorog...)"
+        "en" -> "Search (chicken, rice, cottage cheese...)"
+        else -> "Поиск (курица, рис, творог, лосось...)"
+    }
+    val addBtnText = when (lang) {
+        "uz" -> "Qo'shish"
+        "en" -> "Add"
+        else -> "Добавить"
+    }
+    val protShort = when (lang) {
+        "uz" -> "O"
+        "en" -> "P"
+        else -> "Б"
+    }
+    val carbShort = when (lang) {
+        "uz" -> "U"
+        "en" -> "C"
+        else -> "У"
+    }
+    val fatShort = when (lang) {
+        "uz" -> "Y"
+        "en" -> "F"
+        else -> "Ж"
     }
 
     ModalBottomSheet(
@@ -127,14 +168,14 @@ fun FoodDatabaseBottomSheet(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "База продуктов",
+                            text = strings.nutritionTabCatalog,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.5).sp,
                             color = TextPrimary
                         )
                         Text(
-                            text = "${filteredFoods.size} продуктов · на 100 г",
+                            text = per100Subtitle,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextSecondary,
@@ -164,7 +205,7 @@ fun FoodDatabaseBottomSheet(
             GymTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = "Поиск (курица, рис, творог, лосось...)"
+                placeholder = searchPlaceholder
             )
 
             // Category Chips Row
@@ -174,21 +215,41 @@ fun FoodDatabaseBottomSheet(
             ) {
                 item(key = "cat_all") {
                     GymPillTab(
-                        text = "Все",
+                        text = strings.programsFilterAll,
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null }
                     )
                 }
                 items(FoodCategory.values(), key = { it.name }) { category ->
                     val catLabel = when (category) {
-                        FoodCategory.PROTEIN_SOURCE -> "Белки"
-                        FoodCategory.COMPLEX_CARBS -> "Углеводы"
-                        FoodCategory.HEALTHY_FATS -> "Жиры"
-                        FoodCategory.DAIRY_EGGS -> "Молочные"
-                        FoodCategory.FRUITS_BERRIES -> "Фрукты"
-                        FoodCategory.VEGETABLES_GREENS -> "Овощи"
-                        FoodCategory.SPORTS_SUPPLEMENTS -> "Спортпит"
-                        FoodCategory.PRE_WORKOUT_SNACKS -> "Перекусы"
+                        FoodCategory.PROTEIN_SOURCE -> strings.nutritionProtein
+                        FoodCategory.COMPLEX_CARBS -> strings.nutritionCarbs
+                        FoodCategory.HEALTHY_FATS -> strings.nutritionFats
+                        FoodCategory.DAIRY_EGGS -> when (lang) {
+                            "uz" -> "Sut va tuxum"
+                            "en" -> "Dairy & Eggs"
+                            else -> "Молочные"
+                        }
+                        FoodCategory.FRUITS_BERRIES -> when (lang) {
+                            "uz" -> "Mevalar"
+                            "en" -> "Fruits"
+                            else -> "Фрукты"
+                        }
+                        FoodCategory.VEGETABLES_GREENS -> when (lang) {
+                            "uz" -> "Sabzavotlar"
+                            "en" -> "Vegetables"
+                            else -> "Овощи"
+                        }
+                        FoodCategory.SPORTS_SUPPLEMENTS -> when (lang) {
+                            "uz" -> "Sportpit"
+                            "en" -> "Supplements"
+                            else -> "Спортпит"
+                        }
+                        FoodCategory.PRE_WORKOUT_SNACKS -> when (lang) {
+                            "uz" -> "Tamaddi"
+                            "en" -> "Snacks"
+                            else -> "Перекусы"
+                        }
                     }
                     GymPillTab(
                         text = catLabel,
@@ -236,7 +297,7 @@ fun FoodDatabaseBottomSheet(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "${calculated.calories.toInt()}",
+                                    text = "${calculated.calories.roundToInt()}",
                                     fontSize = 28.sp,
                                     fontWeight = FontWeight.Black,
                                     letterSpacing = (-0.8).sp,
@@ -244,7 +305,7 @@ fun FoodDatabaseBottomSheet(
                                     style = TextStyle(fontFeatureSettings = "tnum")
                                 )
                                 Text(
-                                    text = "ккал · ${grams.toInt()} г",
+                                    text = "${strings.unitKcal} · ${grams.roundToInt()} ${strings.unitGramShort}",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = TextSecondary,
@@ -277,20 +338,20 @@ fun FoodDatabaseBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MacroPillBadge(
-                            label = "Белки",
-                            value = "${calculated.protein.toInt()} г",
+                            label = strings.nutritionProtein,
+                            value = "${formatFoodMacro(calculated.protein)} ${strings.unitGramShort}",
                             color = AccentLime,
                             modifier = Modifier.weight(1f)
                         )
                         MacroPillBadge(
-                            label = "Углеводы",
-                            value = "${calculated.carbs.toInt()} г",
+                            label = strings.nutritionCarbs,
+                            value = "${formatFoodMacro(calculated.carbs)} ${strings.unitGramShort}",
                             color = InfoAccent,
                             modifier = Modifier.weight(1f)
                         )
                         MacroPillBadge(
-                            label = "Жиры",
-                            value = "${calculated.fats.toInt()} г",
+                            label = strings.nutritionFats,
+                            value = "${formatFoodMacro(calculated.fats)} ${strings.unitGramShort}",
                             color = AmberWarm,
                             modifier = Modifier.weight(1f)
                         )
@@ -319,13 +380,13 @@ fun FoodDatabaseBottomSheet(
                         GymTextField(
                             value = portionGramsText,
                             onValueChange = { input -> portionGramsText = input.filter { it.isDigit() } },
-                            placeholder = "Граммы (г)",
+                            placeholder = strings.nutritionPortionGramsLabel,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
                         )
 
                         GymPrimaryButton(
-                            text = "Добавить",
+                            text = addBtnText,
                             onClick = {
                                 onFoodSelected(
                                     currentItem.localizedName(strings.languageCode),
@@ -388,7 +449,7 @@ fun FoodDatabaseBottomSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Б ${food.proteinPer100g} · У ${food.carbsPer100g} · Ж ${food.fatsPer100g} г",
+                                text = "$protShort ${food.proteinPer100g} · $carbShort ${food.carbsPer100g} · $fatShort ${food.fatsPer100g} ${strings.unitGramShort}",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextSecondary,
@@ -404,14 +465,14 @@ fun FoodDatabaseBottomSheet(
                         ) {
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "${food.caloriesPer100g.toInt()}",
+                                    text = "${food.caloriesPer100g.roundToInt()}",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Black,
                                     color = AccentLime,
                                     style = TextStyle(fontFeatureSettings = "tnum")
                                 )
                                 Text(
-                                    text = "ккал",
+                                    text = strings.unitKcal,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = TextMuted

@@ -1,11 +1,14 @@
 package dev.neverpaid.health.features.programs
 
 import androidx.lifecycle.viewModelScope
+import dev.neverpaid.health.core.i18n.getDudaStrings
 import dev.neverpaid.health.core.mvi.BaseViewModel
+import dev.neverpaid.health.core.storage.DudaLocalStorage
 import dev.neverpaid.health.domain.model.ProgramDay
 import dev.neverpaid.health.domain.model.SaveProgramRequestDto
 import dev.neverpaid.health.domain.model.TrainingProgram
 import dev.neverpaid.health.domain.repository.NeverPaidRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 
@@ -14,6 +17,16 @@ class ProgramsViewModel(
 ) : BaseViewModel<ProgramsUiAction, ProgramsUiState, ProgramsUiEffect>(
     initialState = ProgramsUiState(isLoading = true)
 ) {
+
+    private var commentsJob: Job? = null
+
+    private fun strings() = getDudaStrings(DudaLocalStorage.getUserPreferences().languageCode)
+
+    private fun mapApiTab(uiTab: String): String = when (uiTab) {
+        "community" -> "community"
+        "mine" -> "my_splits"
+        else -> "library"
+    }
 
     init {
         observeProgramsState()
@@ -24,6 +37,7 @@ class ProgramsViewModel(
         when (action) {
             is ProgramsUiAction.OnSelectTab -> {
                 updateState { copy(activeTab = action.tab) }
+                refreshProgramsForTab(action.tab)
             }
             is ProgramsUiAction.OnSelectSplitFilter -> {
                 updateState { copy(selectedSplitFilter = action.split) }
@@ -36,6 +50,7 @@ class ProgramsViewModel(
             }
             is ProgramsUiAction.OnActivateProgram -> activateProgram(action.programId)
             ProgramsUiAction.OnDeactivateProgram -> deactivateProgram()
+            is ProgramsUiAction.OnToggleLikeProgram -> toggleLike(action.programId)
             is ProgramsUiAction.OnOpenComments -> openComments(action.programId)
             ProgramsUiAction.OnCloseComments -> closeComments()
             is ProgramsUiAction.OnCommentTextChanged -> {
@@ -95,11 +110,17 @@ class ProgramsViewModel(
     }
 
     private fun refreshPrograms() {
+        refreshProgramsForTab(currentState.activeTab, alsoRefreshActive = true)
+    }
+
+    private fun refreshProgramsForTab(uiTab: String, alsoRefreshActive: Boolean = false) {
         launchGuarded(
             onError = { updateState { copy(isLoading = false) } }
         ) {
-            repository.refreshPrograms()
-            repository.getActiveProgram()
+            repository.refreshPrograms(tab = mapApiTab(uiTab))
+            if (alsoRefreshActive) {
+                repository.getActiveProgram()
+            }
             updateState { copy(isLoading = false) }
         }
     }
@@ -107,20 +128,37 @@ class ProgramsViewModel(
     private fun activateProgram(programId: String) {
         launchGuarded(onError = { err -> sendError(err) }) {
             repository.activateProgram(programId)
-            sendEffect(ProgramsUiEffect.ShowToast("Программа установлена как активная"))
+            val msg = when (strings().languageCode) {
+                "uz" -> "Dastur faollashtirildi"
+                "en" -> "Program set as active"
+                else -> "Программа установлена как активная"
+            }
+            sendEffect(ProgramsUiEffect.ShowToast(msg))
         }
     }
 
     private fun deactivateProgram() {
         launchGuarded(onError = { err -> sendError(err) }) {
-            repository.deactivateProgram()
-            sendEffect(ProgramsUiEffect.ShowToast("Активная программа отключена"))
+            repository.deactivateActiveProgram()
+            val msg = when (strings().languageCode) {
+                "uz" -> "Faol dastur o'chirildi"
+                "en" -> "Active program deactivated"
+                else -> "Активная программа отключена"
+            }
+            sendEffect(ProgramsUiEffect.ShowToast(msg))
+        }
+    }
+
+    private fun toggleLike(programId: String) {
+        launchGuarded(onError = { err -> sendError(err) }) {
+            repository.toggleLikeProgram(programId)
         }
     }
 
     private fun openComments(programId: String) {
+        commentsJob?.cancel()
         updateState { copy(activeCommentsProgramId = programId, comments = emptyList()) }
-        launchGuarded(onError = { err -> sendError(err) }) {
+        commentsJob = launchGuarded(onError = { err -> sendError(err) }) {
             repository.refreshProgramComments(programId)
             repository.getProgramComments(programId).collect { commentList ->
                 if (currentState.activeCommentsProgramId == programId) {
@@ -131,6 +169,8 @@ class ProgramsViewModel(
     }
 
     private fun closeComments() {
+        commentsJob?.cancel()
+        commentsJob = null
         updateState {
             copy(
                 activeCommentsProgramId = null,

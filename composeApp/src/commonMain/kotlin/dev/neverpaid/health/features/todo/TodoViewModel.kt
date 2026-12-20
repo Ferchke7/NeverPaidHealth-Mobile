@@ -1,14 +1,21 @@
 package dev.neverpaid.health.features.todo
 
 import androidx.lifecycle.viewModelScope
+import dev.neverpaid.health.core.i18n.getDudaStrings
 import dev.neverpaid.health.core.mvi.BaseViewModel
 import dev.neverpaid.health.core.platform.PlatformBridge
+import dev.neverpaid.health.core.storage.DudaLocalStorage
 import dev.neverpaid.health.domain.model.DayCalendarItem
 import dev.neverpaid.health.domain.model.SaveTodoRequestDto
 import dev.neverpaid.health.domain.model.TodoTask
 import dev.neverpaid.health.domain.repository.NeverPaidRepository
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 class TodoViewModel(
     private val repository: NeverPaidRepository
@@ -184,11 +191,14 @@ class TodoViewModel(
     }
 
     private fun refreshRemoteTodos() {
+        val date = currentState.selectedDate.ifBlank {
+            PlatformBridge.formatDate(PlatformBridge.currentTimeMillis(), "yyyy-MM-dd")
+        }
         launchGuarded(
             onError = { updateState { copy(isLoading = false) } }
         ) {
-            repository.refreshTodos()
-            repository.getActivityLogs()
+            repository.refreshTodos(date)
+            repository.getActivityLogs(date)
             updateState { copy(isLoading = false) }
         }
     }
@@ -203,6 +213,10 @@ class TodoViewModel(
             )
         }
         recomputeFilteredTasks()
+        launchGuarded(onError = {}) {
+            repository.refreshTodos(date)
+            repository.getActivityLogs(date)
+        }
     }
 
     private fun toggleTask(taskId: String) {
@@ -227,9 +241,15 @@ class TodoViewModel(
     private fun saveTask(request: SaveTodoRequestDto, editingId: String?) {
         updateState { copy(isTaskModalOpen = false, editingTask = null) }
         launchGuarded(onError = { err -> sendError(err) }) {
+            val lang = getDudaStrings(DudaLocalStorage.getUserPreferences().languageCode).languageCode
             if (!editingId.isNullOrBlank()) {
                 repository.updateTodo(editingId, request)
-                sendEffect(TodoUiEffect.ShowToast("Задача обновлена"))
+                val msg = when (lang) {
+                    "uz" -> "Vazifa yangilandi"
+                    "en" -> "Task updated"
+                    else -> "Задача обновлена"
+                }
+                sendEffect(TodoUiEffect.ShowToast(msg))
             } else {
                 val task = TodoTask(
                     id = PlatformBridge.generateUuid(),
@@ -239,36 +259,64 @@ class TodoViewModel(
                     priority = request.priority,
                     scheduledDate = request.scheduledDate,
                     startTime = request.scheduledTime.ifBlank { null },
+                    durationMinutes = request.durationMinutes,
                     isRecurring = request.repeatDaily,
                     recurrencePattern = if (request.repeatDaily) "daily" else "none"
                 )
                 repository.addTodo(task)
-                sendEffect(TodoUiEffect.ShowToast("Задача добавлена"))
+                val msg = when (lang) {
+                    "uz" -> "Vazifa qo'shildi"
+                    "en" -> "Task added"
+                    else -> "Задача добавлена"
+                }
+                sendEffect(TodoUiEffect.ShowToast(msg))
             }
         }
     }
 
     private fun generateCalendarDays(todayDateStr: String, selectedDateStr: String): List<DayCalendarItem> {
-        val now = PlatformBridge.currentTimeMillis()
-        val dayMs = 86400000L
-        val result = mutableListOf<DayCalendarItem>()
+        val lang = getDudaStrings(DudaLocalStorage.getUserPreferences().languageCode).languageCode
+        val anchorDate = runCatching { LocalDate.parse(selectedDateStr.take(10)) }
+            .getOrElse {
+                runCatching { LocalDate.parse(todayDateStr.take(10)) }.getOrNull()
+            }
 
-        for (offset in -3..3) {
-            val dateEpoch = now + (offset * dayMs)
-            val dateStr = PlatformBridge.formatDate(dateEpoch, "yyyy-MM-dd")
-            val dayName = PlatformBridge.formatDate(dateEpoch, "EEE")
-            val dayNumber = PlatformBridge.formatDate(dateEpoch, "d")
-
-            result.add(
+        if (anchorDate == null) {
+            val now = PlatformBridge.currentTimeMillis()
+            val dayMs = 86400000L
+            return (-3..3).map { offset ->
+                val dateEpoch = now + (offset * dayMs)
+                val dateStr = PlatformBridge.formatDate(dateEpoch, "yyyy-MM-dd")
                 DayCalendarItem(
                     dateString = dateStr,
-                    dayName = dayName.uppercase(),
-                    dayNumber = dayNumber,
+                    dayName = PlatformBridge.formatDate(dateEpoch, "EEE").uppercase(),
+                    dayNumber = PlatformBridge.formatDate(dateEpoch, "d"),
                     isToday = dateStr == todayDateStr,
                     isSelected = dateStr == selectedDateStr
                 )
+            }
+        }
+
+        return (-3..3).map { offset ->
+            val d = if (offset >= 0) anchorDate.plus(offset, DateTimeUnit.DAY) else anchorDate.minus(-offset, DateTimeUnit.DAY)
+            val dateStr = d.toString()
+            val shortDay = when (d.dayOfWeek) {
+                DayOfWeek.MONDAY -> when (lang) { "uz" -> "DU"; "en" -> "MO"; else -> "ПН" }
+                DayOfWeek.TUESDAY -> when (lang) { "uz" -> "SE"; "en" -> "TU"; else -> "ВТ" }
+                DayOfWeek.WEDNESDAY -> when (lang) { "uz" -> "CH"; "en" -> "WE"; else -> "СР" }
+                DayOfWeek.THURSDAY -> when (lang) { "uz" -> "PA"; "en" -> "TH"; else -> "ЧТ" }
+                DayOfWeek.FRIDAY -> when (lang) { "uz" -> "JU"; "en" -> "FR"; else -> "ПТ" }
+                DayOfWeek.SATURDAY -> when (lang) { "uz" -> "SH"; "en" -> "SA"; else -> "СБ" }
+                DayOfWeek.SUNDAY -> when (lang) { "uz" -> "YA"; "en" -> "SU"; else -> "ВС" }
+                else -> ""
+            }
+            DayCalendarItem(
+                dateString = dateStr,
+                dayName = shortDay,
+                dayNumber = d.dayOfMonth.toString(),
+                isToday = dateStr == todayDateStr,
+                isSelected = dateStr == selectedDateStr
             )
         }
-        return result
     }
 }

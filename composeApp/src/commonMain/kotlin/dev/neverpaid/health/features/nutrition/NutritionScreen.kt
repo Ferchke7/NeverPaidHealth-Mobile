@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +54,6 @@ import dev.neverpaid.health.core.designsystem.DarkBackground
 import dev.neverpaid.health.core.designsystem.DarkSurface
 import dev.neverpaid.health.core.designsystem.DarkSurfaceElevated
 import dev.neverpaid.health.core.designsystem.DarkSurfaceHigh
-import dev.neverpaid.health.core.designsystem.FloatingQuickDock
 import dev.neverpaid.health.core.designsystem.GymCard
 import dev.neverpaid.health.core.designsystem.GymInkOnLight
 import dev.neverpaid.health.core.designsystem.GymInnerWell
@@ -61,16 +61,12 @@ import dev.neverpaid.health.core.designsystem.GymKicker
 import dev.neverpaid.health.core.designsystem.GymLabeledField
 import dev.neverpaid.health.core.designsystem.GymLoadingCard
 import dev.neverpaid.health.core.designsystem.GymOutlineButton
-import dev.neverpaid.health.core.designsystem.GymPageHeader
 import dev.neverpaid.health.core.designsystem.GymPillTab
 import dev.neverpaid.health.core.designsystem.GymPrimaryButton
 import dev.neverpaid.health.core.designsystem.GymProgressBar
 import dev.neverpaid.health.core.designsystem.GymSectionTitle
 import dev.neverpaid.health.core.designsystem.GymWell
-import dev.neverpaid.health.core.designsystem.HeroMuted
 import dev.neverpaid.health.core.designsystem.InfoAccent
-import dev.neverpaid.health.core.designsystem.InkWhite
-import dev.neverpaid.health.core.designsystem.RoyalHeroCard
 import dev.neverpaid.health.core.designsystem.TextMuted
 import dev.neverpaid.health.core.designsystem.TextPrimary
 import dev.neverpaid.health.core.designsystem.TextSecondary
@@ -79,7 +75,7 @@ import dev.neverpaid.health.core.i18n.LocalDudaStrings
 import dev.neverpaid.health.core.mvi.CollectEffect
 import dev.neverpaid.health.core.platform.PlatformBridge
 import dev.neverpaid.health.core.platform.rememberImagePickerLauncher
-import dev.neverpaid.health.domain.model.FastingProtocol
+import dev.neverpaid.health.core.storage.DudaLocalStorage
 import dev.neverpaid.health.domain.model.FastingSession
 import dev.neverpaid.health.domain.model.MealLog
 import kotlinx.datetime.Clock
@@ -88,7 +84,9 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.math.abs
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 private enum class FoodInputMode {
     NONE,
@@ -97,19 +95,47 @@ private enum class FoodInputMode {
     MANUAL
 }
 
-private val mealTypeOptions = listOf(
-    "breakfast" to "Завтрак",
-    "lunch" to "Обед",
-    "dinner" to "Ужин",
-    "snack" to "Перекус"
-)
+private fun mealTypeOptionsFor(lang: String): List<Pair<String, String>> = when (lang.lowercase()) {
+    "uz" -> listOf(
+        "breakfast" to "Nonushta",
+        "lunch" to "Tushlik",
+        "dinner" to "Kechki ovqat",
+        "snack" to "Tamaddi"
+    )
+    "en" -> listOf(
+        "breakfast" to "Breakfast",
+        "lunch" to "Lunch",
+        "dinner" to "Dinner",
+        "snack" to "Snack"
+    )
+    else -> listOf(
+        "breakfast" to "Завтрак",
+        "lunch" to "Обед",
+        "dinner" to "Ужин",
+        "snack" to "Перекус"
+    )
+}
 
-private val quickFoodPrompts = listOf(
-    "Куриная грудка 200г с рисом 150г",
-    "Овсянка 80г с бананом и протеином",
-    "Плов с говядиной 300г и салат",
-    "Творог 5% 200г с орехами"
-)
+private fun quickFoodPromptsFor(lang: String): List<String> = when (lang.lowercase()) {
+    "uz" -> listOf(
+        "Tovuq filesi 200g va guruch 150g",
+        "Suli bo'tqasi 80g banan va protein bilan",
+        "Mol go'shtli palov 300g va salat",
+        "Tvorog 5% 200g yong'oq bilan"
+    )
+    "en" -> listOf(
+        "Chicken breast 200g with rice 150g",
+        "Oatmeal 80g with banana and whey",
+        "Beef pilaf 300g and fresh salad",
+        "Cottage cheese 5% 200g with nuts"
+    )
+    else -> listOf(
+        "Куриная грудка 200г с рисом 150г",
+        "Овсянка 80г с бананом и протеином",
+        "Плов с говядиной 300г и салат",
+        "Творог 5% 200г с орехами"
+    )
+}
 
 @Composable
 fun NutritionRoute(
@@ -132,6 +158,7 @@ fun NutritionRoute(
         NutritionScreen(
             state = state,
             onAction = viewModel::onAction,
+            onNavigateToProfile = onNavigateToProfile,
             modifier = Modifier.padding(innerPadding)
         )
     }
@@ -142,34 +169,47 @@ fun NutritionRoute(
 fun NutritionScreen(
     state: NutritionUiState,
     onAction: (NutritionUiAction) -> Unit,
+    onNavigateToProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalDudaStrings.current
+    val lang = strings.languageCode.lowercase()
     val tz = remember { TimeZone.currentSystemDefault() }
     val todayStr = remember { Clock.System.now().toLocalDateTime(tz).date.toString() }
+    val mealTypeOptions = remember(lang) { mealTypeOptionsFor(lang) }
+    val quickPrompts = remember(lang) { quickFoodPromptsFor(lang) }
 
     val pickPhoto = rememberImagePickerLauncher { base64, _ ->
         onAction(NutritionUiAction.OnPhotoPicked(base64))
     }
 
     var inputMode by remember { mutableStateOf(FoodInputMode.NONE) }
-    var editingMealId by remember { mutableStateOf<String?>(null) }
-    var draftPortionGrams by remember { mutableStateOf("200") }
+    var draftPortionGrams by remember { mutableStateOf("100") }
+    var basePortionGrams by remember { mutableStateOf(100.0) }
+    var baseCalories by remember { mutableStateOf(0.0) }
+    var baseProtein by remember { mutableStateOf(0.0) }
+    var baseCarbs by remember { mutableStateOf(0.0) }
+    var baseFats by remember { mutableStateOf(0.0) }
+
     var isFoodCatalogSheetOpen by remember { mutableStateOf(false) }
     var showWaterResetConfirm by remember { mutableStateOf(false) }
-    var showFastingWidget by remember { mutableStateOf(false) }
+    var activeFastingSession by remember { mutableStateOf(DudaLocalStorage.getFastingSession()) }
+    var showFastingWidget by remember { mutableStateOf(activeFastingSession != null) }
 
-    var activeFastingSession by remember {
-        mutableStateOf<FastingSession?>(
-            FastingSession(
-                id = "fasting_active",
-                protocol = FastingProtocol.LEAN_GAINS_16_8,
-                startTimeEpochMs = PlatformBridge.currentTimeMillis() - (14 * 3600 * 1000L),
-                targetDurationHours = 16.0
-            )
-        )
+    LaunchedEffect(state.aiAnalysisPreview) {
+        val preview = state.aiAnalysisPreview
+        if (preview != null) {
+            val estGrams = parseItemsGrams(preview.foodItems.map { it.portion }) ?: 200.0
+            draftPortionGrams = estGrams.roundToInt().toString()
+            basePortionGrams = estGrams
+            baseCalories = preview.totalCalories.toDouble()
+            baseProtein = preview.proteinG
+            baseCarbs = preview.carbsG
+            baseFats = preview.fatG
+        }
     }
 
+    val isOverTarget = state.totalCalories > state.targetCalories && state.targetCalories > 0
     val caloriesProgress = (state.totalCalories.toFloat() / state.targetCalories.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val proteinProgress = (state.totalProtein.toFloat() / state.targetProtein.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val carbsProgress = (state.totalCarbs.toFloat() / state.targetCarbs.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
@@ -181,13 +221,7 @@ fun NutritionScreen(
             isOpen = true,
             onDismiss = { isFoodCatalogSheetOpen = false },
             onFoodSelected = { name, cal, prot, carb, fat ->
-                onAction(NutritionUiAction.OnMealTypeChanged(state.selectedMealType.ifBlank { "lunch" }))
-                onAction(NutritionUiAction.OnMealNameChanged(name))
-                onAction(NutritionUiAction.OnMealCaloriesChanged(cal.toInt().toString()))
-                onAction(NutritionUiAction.OnMealProteinChanged(prot.toInt().toString()))
-                onAction(NutritionUiAction.OnMealFatsChanged(fat.toInt().toString()))
-                onAction(NutritionUiAction.OnMealCarbsChanged(carb.toInt().toString()))
-                onAction(NutritionUiAction.OnSaveMeal)
+                onAction(NutritionUiAction.OnLogCatalogFood(name, cal, prot, carb, fat))
                 isFoodCatalogSheetOpen = false
             }
         )
@@ -196,18 +230,12 @@ fun NutritionScreen(
     if (state.isLoading && state.meals.isEmpty() && state.totalCalories == 0) {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "header") {
-                GymPageHeader(
-                    title = "Питание",
-                    subtitle = "Калории, макросы и гидратация"
-                )
-            }
             item(key = "loading") {
                 GymLoadingCard(
-                    title = "Питание",
+                    title = strings.pageTitleNutrition,
                     hint = strings.stateLoadingHint
                 )
             }
@@ -215,141 +243,176 @@ fun NutritionScreen(
         return
     }
 
+    val prevDayLabel = when (lang) {
+        "uz" -> "← Oldingi"
+        "en" -> "← Prev"
+        else -> "← Назад"
+    }
+    val todayLabel = when (lang) {
+        "uz" -> "Bugun"
+        "en" -> "Today"
+        else -> "Сегодня"
+    }
+    val nextDayLabel = when (lang) {
+        "uz" -> "Keyingi →"
+        "en" -> "Next →"
+        else -> "Вперёд →"
+    }
+    val fastingPillLabel = when (lang) {
+        "uz" -> "Ochlik 16/8"
+        "en" -> "Fasting 16/8"
+        else -> "Голодание 16/8"
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
-            top = 8.dp,
+            top = 10.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item(key = "page_header", contentType = "header") {
-            GymPageHeader(
-                title = "Питание",
-                subtitle = formatFullDateWithWeekday(state.selectedDate)
-            )
-        }
-
-        // Date & Fasting Strip
+        // Compact Date & Fasting Strip
         item(key = "date_nav_block", contentType = "date_nav") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item(key = "prev_day") {
-                    GymPillTab(
-                        text = "← Назад",
-                        selected = false,
-                        onClick = { onAction(NutritionUiAction.OnShiftDateDays(-1)) }
-                    )
-                }
-                item(key = "today") {
-                    GymPillTab(
-                        text = "Сегодня",
-                        selected = state.selectedDate == todayStr || state.selectedDate.isBlank(),
-                        onClick = { onAction(NutritionUiAction.OnSelectDate(todayStr)) }
-                    )
-                }
-                item(key = "next_day") {
-                    GymPillTab(
-                        text = "Вперёд →",
-                        selected = false,
-                        onClick = { onAction(NutritionUiAction.OnShiftDateDays(1)) }
-                    )
-                }
-                item(key = "fasting_toggle") {
-                    GymPillTab(
-                        text = "Голодание 16/8",
-                        selected = showFastingWidget,
-                        onClick = { showFastingWidget = !showFastingWidget }
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = formatFullDateWithWeekday(state.selectedDate, lang),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondary
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "prev_day") {
+                        GymPillTab(
+                            text = prevDayLabel,
+                            selected = false,
+                            onClick = { onAction(NutritionUiAction.OnShiftDateDays(-1)) }
+                        )
+                    }
+                    item(key = "today") {
+                        GymPillTab(
+                            text = todayLabel,
+                            selected = state.selectedDate == todayStr || state.selectedDate.isBlank(),
+                            onClick = { onAction(NutritionUiAction.OnSelectDate(todayStr)) }
+                        )
+                    }
+                    item(key = "next_day") {
+                        GymPillTab(
+                            text = nextDayLabel,
+                            selected = false,
+                            onClick = { onAction(NutritionUiAction.OnShiftDateDays(1)) }
+                        )
+                    }
+                    item(key = "fasting_toggle") {
+                        GymPillTab(
+                            text = fastingPillLabel,
+                            selected = showFastingWidget || activeFastingSession != null,
+                            onClick = { showFastingWidget = !showFastingWidget }
+                        )
+                    }
                 }
             }
         }
 
-        // Hero Card: Royal Violet Daily Calorie & Macros Summary (Figma Screen 06)
+        // Single Clean Daily Calorie & Macro Summary Card
         item(key = "daily_balance_card", contentType = "balance") {
-            val remainingKcal = (state.targetCalories - state.totalCalories).coerceAtLeast(0)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                RoyalHeroCard(bottomExtraPadding = 22.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.navNutrition,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-0.5).sp,
-                            color = InkWhite
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(InkWhite.copy(alpha = 0.18f))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "Осталось $remainingKcal ккал",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = InkWhite,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                        }
-                    }
+            val deltaKcal = state.targetCalories - state.totalCalories
+            val statusBadgeText = if (isOverTarget) {
+                strings.nutritionOverTargetFormat.replace("%d", formatSpacedInt(-deltaKcal))
+            } else {
+                "${strings.nutritionLeftKcal}: ${formatSpacedInt(deltaKcal.coerceAtLeast(0))} ${strings.unitKcal}"
+            }
+            val statusBadgeBg = if (isOverTarget) CrimsonRed.copy(alpha = 0.14f) else AccentLimeSubtle
+            val statusBadgeFg = if (isOverTarget) CrimsonRed else AccentLime
 
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            GymCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.nutritionEatenLabel,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSecondary
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(statusBadgeBg)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = formatSpacedInt(state.totalCalories),
-                            fontSize = 44.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-1.5).sp,
-                            color = InkWhite,
+                            text = statusBadgeText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = statusBadgeFg,
                             style = TextStyle(fontFeatureSettings = "tnum")
                         )
-                        Text(
-                            text = "/ ${formatSpacedInt(state.targetCalories)} ккал",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = HeroMuted,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
                     }
+                }
 
-                    GymProgressBar(
-                        progress = caloriesProgress,
-                        heightDp = 9,
-                        color = InkWhite,
-                        trackColor = InkWhite.copy(alpha = 0.22f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onNavigateToProfile),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = formatSpacedInt(state.totalCalories),
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-1.2).sp,
+                        color = if (isOverTarget) CrimsonRed else TextPrimary,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        text = strings.nutritionOfTargetFormat.replace("%d", formatSpacedInt(state.targetCalories)),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSecondary,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
                 }
 
-                FloatingQuickDock {
+                GymProgressBar(
+                    progress = caloriesProgress,
+                    heightDp = 8,
+                    color = if (isOverTarget) CrimsonRed else AccentLime
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     MacroSummaryTile(
-                        label = "Белки",
+                        label = strings.nutritionProtein,
                         current = state.totalProtein,
                         target = state.targetProtein,
+                        unitGram = strings.unitGramShort,
                         progress = proteinProgress,
                         barColor = AccentLime,
                         modifier = Modifier.weight(1f)
                     )
                     MacroSummaryTile(
-                        label = "Жиры",
+                        label = strings.nutritionFats,
                         current = state.totalFats,
                         target = state.targetFats,
+                        unitGram = strings.unitGramShort,
                         progress = fatsProgress,
                         barColor = AmberWarm,
                         modifier = Modifier.weight(1f)
                     )
                     MacroSummaryTile(
-                        label = "Углеводы",
+                        label = strings.nutritionCarbs,
                         current = state.totalCarbs,
                         target = state.targetCarbs,
+                        unitGram = strings.unitGramShort,
                         progress = carbsProgress,
                         barColor = InfoAccent,
                         modifier = Modifier.weight(1f)
@@ -364,22 +427,63 @@ fun NutritionScreen(
                 FastingTrackerView(
                     activeSession = activeFastingSession,
                     onStartFast = { protocol ->
-                        activeFastingSession = FastingSession(
+                        val session = FastingSession(
                             id = PlatformBridge.generateUuid(),
                             protocol = protocol,
                             startTimeEpochMs = PlatformBridge.currentTimeMillis(),
                             targetDurationHours = protocol.fastHours.toDouble()
                         )
+                        activeFastingSession = session
+                        DudaLocalStorage.setFastingSession(session)
                     },
-                    onEndFast = { activeFastingSession = null }
+                    onEndFast = {
+                        activeFastingSession = null
+                        DudaLocalStorage.setFastingSession(null)
+                    }
                 )
             }
         }
 
-        // Card 2: Clean 2x2 Selector for Adding Food
+        // Clean 2x2 Selector for Adding Food
         item(key = "add_food_card", contentType = "add_food") {
+            val addFoodTitle = when (lang) {
+                "uz" -> "Ovqat qo'shish"
+                "en" -> "Log Food"
+                else -> "Добавить еду"
+            }
+            val byPhotoTitle = when (lang) {
+                "uz" -> "Rasm orqali"
+                "en" -> "By Photo"
+                else -> "По фото"
+            }
+            val byPhotoSub = when (lang) {
+                "uz" -> "AI tahlil"
+                "en" -> "AI dish scan"
+                else -> "ИИ-анализ блюда"
+            }
+            val byTextTitle = when (lang) {
+                "uz" -> "Matn bilan"
+                "en" -> "By Text"
+                else -> "Текстом"
+            }
+            val byTextSub = when (lang) {
+                "uz" -> "Ta'rif yozish"
+                "en" -> "Describe meal"
+                else -> "Описать словами"
+            }
+            val catalogSub = when (lang) {
+                "uz" -> "150+ mahsulot"
+                "en" -> "150+ foods"
+                else -> "Каталог 150+ блюд"
+            }
+            val manualSub = when (lang) {
+                "uz" -> "Aniq KBJU"
+                "en" -> "Exact macros"
+                else -> "Точный ввод КБЖУ"
+            }
+
             GymCard {
-                GymSectionTitle(title = "Добавить еду")
+                GymSectionTitle(title = addFoodTitle)
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -387,19 +491,21 @@ fun NutritionScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AddFoodModeTile(
-                            title = "По фото",
-                            subtitle = "ИИ-анализ блюда",
+                            title = byPhotoTitle,
+                            subtitle = byPhotoSub,
                             selected = inputMode == FoodInputMode.PHOTO,
                             onClick = {
+                                onAction(NutritionUiAction.OnCancelEditMeal)
                                 inputMode = if (inputMode == FoodInputMode.PHOTO) FoodInputMode.NONE else FoodInputMode.PHOTO
                             },
                             modifier = Modifier.weight(1f)
                         )
                         AddFoodModeTile(
-                            title = "Текстом",
-                            subtitle = "Описать словами",
+                            title = byTextTitle,
+                            subtitle = byTextSub,
                             selected = inputMode == FoodInputMode.TEXT,
                             onClick = {
+                                onAction(NutritionUiAction.OnCancelEditMeal)
                                 inputMode = if (inputMode == FoodInputMode.TEXT) FoodInputMode.NONE else FoodInputMode.TEXT
                             },
                             modifier = Modifier.weight(1f)
@@ -410,18 +516,24 @@ fun NutritionScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AddFoodModeTile(
-                            title = "База продуктов",
-                            subtitle = "Каталог 150+ блюд",
+                            title = strings.nutritionTabCatalog,
+                            subtitle = catalogSub,
                             selected = isFoodCatalogSheetOpen,
                             onClick = { isFoodCatalogSheetOpen = true },
                             modifier = Modifier.weight(1f)
                         )
                         AddFoodModeTile(
-                            title = "Вручную",
-                            subtitle = "Точный ввод КБЖУ",
-                            selected = inputMode == FoodInputMode.MANUAL,
+                            title = strings.nutritionTabManual,
+                            subtitle = manualSub,
+                            selected = inputMode == FoodInputMode.MANUAL && state.editingMealId == null,
                             onClick = {
-                                editingMealId = null
+                                onAction(NutritionUiAction.OnCancelEditMeal)
+                                draftPortionGrams = "100"
+                                basePortionGrams = 100.0
+                                baseCalories = 0.0
+                                baseProtein = 0.0
+                                baseCarbs = 0.0
+                                baseFats = 0.0
                                 inputMode = if (inputMode == FoodInputMode.MANUAL) FoodInputMode.NONE else FoodInputMode.MANUAL
                             },
                             modifier = Modifier.weight(1f)
@@ -431,30 +543,72 @@ fun NutritionScreen(
             }
         }
 
-        // Card 3: Draft / AI Recognition Card
-        if (inputMode != FoodInputMode.NONE || state.aiAnalysisPreview != null) {
+        // Draft / AI Recognition / Edit Meal Card
+        val showDraftCard = inputMode != FoodInputMode.NONE ||
+            state.aiAnalysisPreview != null ||
+            state.editingMealId != null ||
+            state.isAddMealSheetOpen
+
+        if (showDraftCard) {
             item(key = "draft_card", contentType = "draft") {
                 val preview = state.aiAnalysisPreview
-                val showFormFields = preview != null || inputMode == FoodInputMode.MANUAL || editingMealId != null
+                val isEditing = !state.editingMealId.isNullOrBlank()
+                val showFormFields = preview != null ||
+                    inputMode == FoodInputMode.MANUAL ||
+                    isEditing ||
+                    state.isAddMealSheetOpen
+
+                val draftHeading = when {
+                    isEditing -> strings.nutritionEditMealTitle
+                    preview != null -> when (lang) {
+                        "uz" -> "AI baholashni tekshiring"
+                        "en" -> "Review AI Estimate"
+                        else -> "Проверьте оценку ИИ"
+                    }
+                    showFormFields -> strings.nutritionAddMealBtn
+                    inputMode == FoodInputMode.PHOTO -> when (lang) {
+                        "uz" -> "Rasm orqali aniqlash"
+                        "en" -> "Analyze Photo"
+                        else -> "Распознать по фото"
+                    }
+                    else -> when (lang) {
+                        "uz" -> "Ta'rif orqali aniqlash"
+                        "en" -> "Analyze Description"
+                        else -> "Распознать по описанию"
+                    }
+                }
 
                 GymCard(borderColor = BorderHighlight) {
-                    GymKicker(
-                        text = if (preview != null) "ИИ-распознавание" else "Черновик"
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GymKicker(
+                            text = if (preview != null) strings.nutritionAiEstimateBadge else strings.nutritionMealTypeLabel
+                        )
+                        if (preview != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(AmberWarm.copy(alpha = 0.16f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = strings.nutritionAiEstimateBadge,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberWarm
+                                )
+                            }
+                        }
+                    }
 
                     Text(
-                        text = if (editingMealId != null) {
-                            "Редактирование записи"
-                        } else if (showFormFields) {
-                            "Проверьте черновик"
-                        } else if (inputMode == FoodInputMode.PHOTO) {
-                            "Распознать по фото"
-                        } else {
-                            "Распознать по описанию"
-                        },
-                        fontSize = 22.sp,
+                        text = draftHeading,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp,
+                        letterSpacing = (-0.4).sp,
                         color = TextPrimary
                     )
 
@@ -485,17 +639,55 @@ fun NutritionScreen(
                     }
 
                     if (!showFormFields && inputMode == FoodInputMode.PHOTO) {
+                        val choosePhotoLabel = if (state.selectedPhotoBase64 != null) {
+                            when (lang) {
+                                "uz" -> "Rasm tanlandi ✓"
+                                "en" -> "Photo Selected ✓"
+                                else -> "Фото выбрано ✓"
+                            }
+                        } else {
+                            when (lang) {
+                                "uz" -> "Rasm tanlash"
+                                "en" -> "Choose Photo"
+                                else -> "Выбрать фото"
+                            }
+                        }
+                        val clearPhotoLabel = when (lang) {
+                            "uz" -> "Rasmni olib tashlash"
+                            "en" -> "Remove Photo"
+                            else -> "Убрать фото"
+                        }
+                        val commentLabel = when (lang) {
+                            "uz" -> "Izoh (ixtiyoriy)"
+                            "en" -> "Note (optional)"
+                            else -> "Комментарий (необязательно)"
+                        }
+                        val commentPlaceholder = when (lang) {
+                            "uz" -> "Masalan: 200g tovuq va guruch"
+                            "en" -> "E.g. 200g grilled chicken and rice"
+                            else -> "Например: 200г курицы без кожи и рис"
+                        }
+                        val calcBtnLabel = if (state.isAiAnalyzing) {
+                            strings.loading
+                        } else {
+                            when (lang) {
+                                "uz" -> "KBJUni hisoblash"
+                                "en" -> "Estimate Macros"
+                                else -> "Рассчитать КБЖУ"
+                            }
+                        }
+
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             GymOutlineButton(
-                                text = if (state.selectedPhotoBase64 != null) "Фото выбрано ✓" else "Выбрать фото",
+                                text = choosePhotoLabel,
                                 onClick = pickPhoto
                             )
                             if (state.selectedPhotoBase64 != null) {
                                 GymOutlineButton(
-                                    text = "Убрать фото",
+                                    text = clearPhotoLabel,
                                     onClick = { onAction(NutritionUiAction.OnClearPhoto) }
                                 )
                             }
@@ -505,7 +697,7 @@ fun NutritionScreen(
                             if (selectedBitmap != null) {
                                 Image(
                                     bitmap = selectedBitmap,
-                                    contentDescription = "Выбранное фото блюда",
+                                    contentDescription = choosePhotoLabel,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -516,17 +708,17 @@ fun NutritionScreen(
                             }
                         }
                         GymLabeledField(
-                            label = "Комментарий (необязательно)",
+                            label = commentLabel,
                             value = state.aiDescriptionInput,
                             onValueChange = { onAction(NutritionUiAction.OnAiDescriptionChanged(it)) },
-                            placeholder = "Например: 200г курицы без кожи и рис"
+                            placeholder = commentPlaceholder
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             GymPrimaryButton(
-                                text = if (state.isAiAnalyzing) "Анализ..." else "Рассчитать КБЖУ",
+                                text = calcBtnLabel,
                                 enabled = !state.isAiAnalyzing && (state.selectedPhotoBase64 != null || state.aiDescriptionInput.isNotBlank()),
                                 onClick = { onAction(NutritionUiAction.OnRunAiAnalysis) },
                                 modifier = Modifier.weight(1.3f)
@@ -538,18 +730,32 @@ fun NutritionScreen(
                             )
                         }
                     } else if (!showFormFields && inputMode == FoodInputMode.TEXT) {
+                        val descLabel = when (lang) {
+                            "uz" -> "Taomni ta'riflang"
+                            "en" -> "Describe your meal"
+                            else -> "Опишите блюдо"
+                        }
+                        val calcBtnLabel = if (state.isAiAnalyzing) {
+                            strings.loading
+                        } else {
+                            when (lang) {
+                                "uz" -> "KBJUni hisoblash"
+                                "en" -> "Estimate Macros"
+                                else -> "Рассчитать КБЖУ"
+                            }
+                        }
                         GymLabeledField(
-                            label = "Опишите блюдо",
+                            label = descLabel,
                             value = state.aiDescriptionInput,
                             onValueChange = { onAction(NutritionUiAction.OnAiDescriptionChanged(it)) },
-                            placeholder = "Овсянка 80г на молоке с бананом",
+                            placeholder = quickPrompts.firstOrNull() ?: "",
                             singleLine = false
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            quickFoodPrompts.forEach { prompt ->
+                            quickPrompts.forEach { prompt ->
                                 GymPillTab(
                                     text = prompt,
                                     selected = state.aiDescriptionInput == prompt,
@@ -562,7 +768,7 @@ fun NutritionScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             GymPrimaryButton(
-                                text = if (state.isAiAnalyzing) "Анализ..." else "Рассчитать КБЖУ",
+                                text = calcBtnLabel,
                                 enabled = !state.isAiAnalyzing && state.aiDescriptionInput.isNotBlank(),
                                 onClick = { onAction(NutritionUiAction.OnRunAiAnalysis) },
                                 modifier = Modifier.weight(1.3f)
@@ -575,26 +781,45 @@ fun NutritionScreen(
                         }
                     } else if (showFormFields) {
                         GymLabeledField(
-                            label = "Название",
+                            label = strings.nutritionMealNameLabel,
                             value = state.newMealName,
                             onValueChange = { onAction(NutritionUiAction.OnMealNameChanged(it)) },
-                            placeholder = "Йогурт с ягодами"
+                            placeholder = quickPrompts.firstOrNull() ?: ""
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             GymLabeledField(
-                                label = "Порция, г",
+                                label = strings.nutritionPortionGramsLabel,
                                 value = draftPortionGrams,
-                                onValueChange = { draftPortionGrams = it.filter { c -> c.isDigit() } },
+                                onValueChange = { raw ->
+                                    val cleaned = raw.filter { c -> c.isDigit() }
+                                    draftPortionGrams = cleaned
+                                    val newGrams = cleaned.toDoubleOrNull()
+                                    if (newGrams != null && newGrams > 0.0 && basePortionGrams > 0.0 && baseCalories > 0.0) {
+                                        val ratio = newGrams / basePortionGrams
+                                        onAction(NutritionUiAction.OnMealCaloriesChanged((baseCalories * ratio).roundToInt().toString()))
+                                        onAction(NutritionUiAction.OnMealProteinChanged(formatMacroDisplay(baseProtein * ratio)))
+                                        onAction(NutritionUiAction.OnMealCarbsChanged(formatMacroDisplay(baseCarbs * ratio)))
+                                        onAction(NutritionUiAction.OnMealFatsChanged(formatMacroDisplay(baseFats * ratio)))
+                                    }
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f)
                             )
                             GymLabeledField(
-                                label = "Калории, ккал",
+                                label = "${strings.nutritionCaloriesLabel}, ${strings.unitKcal}",
                                 value = state.newMealCalories,
-                                onValueChange = { onAction(NutritionUiAction.OnMealCaloriesChanged(it.filter { c -> c.isDigit() })) },
+                                onValueChange = { raw ->
+                                    val cleaned = raw.filter { c -> c.isDigit() }
+                                    onAction(NutritionUiAction.OnMealCaloriesChanged(cleaned))
+                                    val parsed = cleaned.toDoubleOrNull()
+                                    if (parsed != null) {
+                                        baseCalories = parsed
+                                        basePortionGrams = draftPortionGrams.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 100.0
+                                    }
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f)
                             )
@@ -604,23 +829,35 @@ fun NutritionScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             GymLabeledField(
-                                label = "Белки, г",
+                                label = "${strings.nutritionProtein}, ${strings.unitGramShort}",
                                 value = state.newMealProtein,
-                                onValueChange = { onAction(NutritionUiAction.OnMealProteinChanged(it.filter { c -> c.isDigit() || c == '.' })) },
+                                onValueChange = { raw ->
+                                    val cleaned = raw.filter { c -> c.isDigit() || c == '.' || c == ',' }
+                                    onAction(NutritionUiAction.OnMealProteinChanged(cleaned))
+                                    cleaned.replace(',', '.').toDoubleOrNull()?.let { baseProtein = it }
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
                             )
                             GymLabeledField(
-                                label = "Углеводы, г",
+                                label = "${strings.nutritionCarbs}, ${strings.unitGramShort}",
                                 value = state.newMealCarbs,
-                                onValueChange = { onAction(NutritionUiAction.OnMealCarbsChanged(it.filter { c -> c.isDigit() || c == '.' })) },
+                                onValueChange = { raw ->
+                                    val cleaned = raw.filter { c -> c.isDigit() || c == '.' || c == ',' }
+                                    onAction(NutritionUiAction.OnMealCarbsChanged(cleaned))
+                                    cleaned.replace(',', '.').toDoubleOrNull()?.let { baseCarbs = it }
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
                             )
                             GymLabeledField(
-                                label = "Жиры, г",
+                                label = "${strings.nutritionFats}, ${strings.unitGramShort}",
                                 value = state.newMealFats,
-                                onValueChange = { onAction(NutritionUiAction.OnMealFatsChanged(it.filter { c -> c.isDigit() || c == '.' })) },
+                                onValueChange = { raw ->
+                                    val cleaned = raw.filter { c -> c.isDigit() || c == '.' || c == ',' }
+                                    onAction(NutritionUiAction.OnMealFatsChanged(cleaned))
+                                    cleaned.replace(',', '.').toDoubleOrNull()?.let { baseFats = it }
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
                             )
@@ -631,19 +868,14 @@ fun NutritionScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             GymPrimaryButton(
-                                text = if (state.isSavingMeal) "Сохранение..." else "Подтвердить",
+                                text = if (state.isSavingMeal) strings.loading else strings.save,
                                 enabled = !state.isSavingMeal && state.newMealName.isNotBlank() && state.newMealCalories.isNotBlank(),
                                 onClick = {
-                                    val oldId = editingMealId
                                     if (preview != null) {
                                         onAction(NutritionUiAction.OnConfirmAiPreview)
                                     } else {
                                         onAction(NutritionUiAction.OnSaveMeal)
                                     }
-                                    if (!oldId.isNullOrBlank()) {
-                                        onAction(NutritionUiAction.OnDeleteMeal(oldId))
-                                    }
-                                    editingMealId = null
                                     inputMode = FoodInputMode.NONE
                                 },
                                 modifier = Modifier.weight(1.3f)
@@ -651,8 +883,9 @@ fun NutritionScreen(
                             GymOutlineButton(
                                 text = strings.cancel,
                                 onClick = {
-                                    editingMealId = null
                                     if (preview != null) onAction(NutritionUiAction.OnDismissAiPreview)
+                                    if (isEditing) onAction(NutritionUiAction.OnCancelEditMeal)
+                                    if (state.isAddMealSheetOpen) onAction(NutritionUiAction.OnCloseAddMealSheet)
                                     inputMode = FoodInputMode.NONE
                                 },
                                 modifier = Modifier.weight(1f)
@@ -663,8 +896,19 @@ fun NutritionScreen(
             }
         }
 
-        // Card 4: Meals Log
+        // Meals Log Card
         item(key = "meals_card", contentType = "meals") {
+            val emptyMealsTitle = when (lang) {
+                "uz" -> "Bu kunda hozircha yozuvlar yo'q"
+                "en" -> "No meals logged for this day"
+                else -> "Записей за этот день пока нет"
+            }
+            val emptyMealsSub = when (lang) {
+                "uz" -> "Rasm, matn, katalog yoki qo'lda ovqat qo'shing."
+                "en" -> "Add a meal via photo, text, food catalog, or manual entry."
+                else -> "Добавьте блюдо по фото, текстом, из базы или вручную."
+            }
+
             GymCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -672,14 +916,14 @@ fun NutritionScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Приёмы пищи",
+                        text = strings.nutritionMealsTitle,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.4).sp,
                         color = TextPrimary
                     )
                     Text(
-                        text = "${state.meals.size} · ${formatSpacedInt(state.totalCalories)} ккал",
+                        text = "${state.meals.size} · ${formatSpacedInt(state.totalCalories)} ${strings.unitKcal}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
@@ -690,14 +934,14 @@ fun NutritionScreen(
                 if (state.meals.isEmpty()) {
                     GymInnerWell {
                         Text(
-                            text = "Записей за этот день пока нет",
+                            text = emptyMealsTitle,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Добавьте блюдо по фото, текстом, из базы или вручную.",
+                            text = emptyMealsSub,
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
@@ -708,24 +952,21 @@ fun NutritionScreen(
                             MealLogRowItem(
                                 meal = meal,
                                 tz = tz,
+                                lang = lang,
+                                mealTypeOptions = mealTypeOptions,
                                 onEdit = {
-                                    editingMealId = meal.id
-                                    onAction(NutritionUiAction.OnMealTypeChanged(meal.mealType))
-                                    onAction(NutritionUiAction.OnMealNameChanged(meal.name))
-                                    onAction(NutritionUiAction.OnMealCaloriesChanged(meal.calories.toString()))
-                                    onAction(NutritionUiAction.OnMealProteinChanged(meal.proteinG.toInt().toString()))
-                                    onAction(NutritionUiAction.OnMealCarbsChanged(meal.carbsG.toInt().toString()))
-                                    onAction(NutritionUiAction.OnMealFatsChanged(meal.fatsG.toInt().toString()))
+                                    val estGrams = parseItemsGrams(meal.items.map { it.portion }) ?: 100.0
+                                    draftPortionGrams = estGrams.roundToInt().toString()
+                                    basePortionGrams = estGrams
+                                    baseCalories = meal.calories.toDouble()
+                                    baseProtein = meal.proteinG
+                                    baseCarbs = meal.carbsG
+                                    baseFats = meal.fatsG
+                                    onAction(NutritionUiAction.OnStartEditMeal(meal))
                                     inputMode = FoodInputMode.MANUAL
                                 },
                                 onRepeat = {
-                                    onAction(NutritionUiAction.OnMealTypeChanged(meal.mealType))
-                                    onAction(NutritionUiAction.OnMealNameChanged(meal.name))
-                                    onAction(NutritionUiAction.OnMealCaloriesChanged(meal.calories.toString()))
-                                    onAction(NutritionUiAction.OnMealProteinChanged(meal.proteinG.toInt().toString()))
-                                    onAction(NutritionUiAction.OnMealCarbsChanged(meal.carbsG.toInt().toString()))
-                                    onAction(NutritionUiAction.OnMealFatsChanged(meal.fatsG.toInt().toString()))
-                                    onAction(NutritionUiAction.OnSaveMeal)
+                                    onAction(NutritionUiAction.OnRepeatMeal(meal))
                                 },
                                 onDelete = { onAction(NutritionUiAction.OnDeleteMeal(meal.id)) }
                             )
@@ -735,9 +976,19 @@ fun NutritionScreen(
             }
         }
 
-        // Card 5: Hydration
+        // Hydration Card
         item(key = "water_card", contentType = "water") {
             val portions = state.waterMl / 250
+            val litersUnit = when (lang) {
+                "uz" -> "l"
+                "en" -> "L"
+                else -> "л"
+            }
+            val resetLabel = when (lang) {
+                "uz" -> "Tozalash"
+                "en" -> "Reset"
+                else -> "Сброс"
+            }
             GymCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -745,7 +996,7 @@ fun NutritionScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Вода",
+                        text = strings.nutritionWater,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.4).sp,
@@ -758,7 +1009,7 @@ fun NutritionScreen(
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = "$portions × 250 мл",
+                            text = "$portions × 250 ${strings.unitMl}",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextSecondary,
@@ -768,20 +1019,23 @@ fun NutritionScreen(
                 }
 
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onNavigateToProfile),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = formatLiters(state.waterMl),
-                        fontSize = 38.sp,
+                        text = formatLiters(state.waterMl, lang),
+                        fontSize = 36.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = (-1).sp,
                         color = TextPrimary,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                     Text(
-                        text = "/ ${formatLiters(state.targetWaterMl)} л",
-                        fontSize = 18.sp,
+                        text = "/ ${formatLiters(state.targetWaterMl, lang)} $litersUnit",
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextSecondary,
                         style = TextStyle(fontFeatureSettings = "tnum"),
@@ -800,7 +1054,7 @@ fun NutritionScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     GymPrimaryButton(
-                        text = "+ 250 мл",
+                        text = "+ 250 ${strings.unitMl}",
                         onClick = { onAction(NutritionUiAction.OnAddWater(250)) },
                         modifier = Modifier.weight(1.3f)
                     )
@@ -811,7 +1065,7 @@ fun NutritionScreen(
                         modifier = Modifier.weight(1f)
                     )
                     GymOutlineButton(
-                        text = "Сброс",
+                        text = resetLabel,
                         enabled = state.waterMl > 0,
                         onClick = { showWaterResetConfirm = true },
                         modifier = Modifier.weight(1f)
@@ -823,6 +1077,16 @@ fun NutritionScreen(
 
     if (showWaterResetConfirm) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val confirmPrompt = when (lang) {
+            "uz" -> "${state.selectedDate} sanasi uchun suv hisoblagichini tozalaysizmi?"
+            "en" -> "Reset water intake for ${state.selectedDate}?"
+            else -> "Сбросить счётчик воды за ${state.selectedDate}?"
+        }
+        val confirmBtn = when (lang) {
+            "uz" -> "Tozalash"
+            "en" -> "Reset"
+            else -> "Сбросить"
+        }
         ModalBottomSheet(
             onDismissRequest = { showWaterResetConfirm = false },
             sheetState = sheetState,
@@ -847,12 +1111,12 @@ fun NutritionScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                GymKicker(text = "Гидратация")
+                GymKicker(text = strings.waterHydration)
                 Text(
-                    text = "Сбросить счётчик воды за ${state.selectedDate}?",
-                    fontSize = 22.sp,
+                    text = confirmPrompt,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp,
+                    letterSpacing = (-0.4).sp,
                     color = TextPrimary
                 )
                 Row(
@@ -865,7 +1129,7 @@ fun NutritionScreen(
                         modifier = Modifier.weight(1f)
                     )
                     GymPrimaryButton(
-                        text = "Сбросить",
+                        text = confirmBtn,
                         onClick = {
                             if (state.waterMl > 0) {
                                 onAction(NutritionUiAction.OnAddWater(-state.waterMl))
@@ -884,8 +1148,9 @@ fun NutritionScreen(
 @Composable
 private fun MacroSummaryTile(
     label: String,
-    current: Int,
+    current: Double,
     target: Int,
+    unitGram: String,
     progress: Float,
     barColor: Color,
     modifier: Modifier = Modifier
@@ -893,14 +1158,14 @@ private fun MacroSummaryTile(
     val clamped = progress.coerceIn(0f, 1f)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(DarkSurfaceHigh)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = TextSecondary,
             maxLines = 1,
@@ -908,26 +1173,27 @@ private fun MacroSummaryTile(
         )
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = "$current",
-                fontSize = 20.sp,
+                text = formatMacroDisplay(current),
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = (-0.5).sp,
+                letterSpacing = (-0.4).sp,
                 color = TextPrimary,
                 style = TextStyle(fontFeatureSettings = "tnum")
             )
             Text(
-                text = " / $target г",
-                fontSize = 12.sp,
+                text = " / $target $unitGram",
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextSecondary,
                 style = TextStyle(fontFeatureSettings = "tnum"),
-                modifier = Modifier.padding(bottom = 2.dp)
+                modifier = Modifier.padding(bottom = 2.dp),
+                maxLines = 1
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(5.dp)
                 .clip(CircleShape)
                 .background(DarkSurface)
         ) {
@@ -935,7 +1201,7 @@ private fun MacroSummaryTile(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(clamped)
-                        .height(6.dp)
+                        .height(5.dp)
                         .clip(CircleShape)
                         .background(barColor)
                 )
@@ -962,7 +1228,7 @@ private fun AddFoodModeTile(
     ) {
         Text(
             text = title,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
             color = if (selected) GymInkOnLight else TextPrimary,
             maxLines = 1,
@@ -983,18 +1249,37 @@ private fun AddFoodModeTile(
 private fun MealLogRowItem(
     meal: MealLog,
     tz: TimeZone,
+    lang: String,
+    mealTypeOptions: List<Pair<String, String>>,
     onEdit: () -> Unit,
     onRepeat: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val mealTypeRu = mealTypeOptions.find { it.first.equals(meal.mealType, ignoreCase = true) }?.second ?: meal.mealType
+    val strings = LocalDudaStrings.current
+    val mealTypeLocalized = mealTypeOptions.find { it.first.equals(meal.mealType, ignoreCase = true) }?.second ?: meal.mealType
     val timeStr = remember(meal.loggedAt) {
         runCatching {
             val ldt = Instant.parse(meal.loggedAt).toLocalDateTime(tz)
             "${ldt.hour.toString().padStart(2, '0')}:${ldt.minute.toString().padStart(2, '0')}"
         }.getOrNull() ?: ""
     }
-    val metaLine = if (timeStr.isNotBlank()) "$mealTypeRu · $timeStr" else mealTypeRu
+    val metaLine = if (timeStr.isNotBlank()) "$mealTypeLocalized · $timeStr" else mealTypeLocalized
+    val protShort = when (lang) {
+        "uz" -> "O"
+        "en" -> "P"
+        else -> "Б"
+    }
+    val carbShort = when (lang) {
+        "uz" -> "U"
+        "en" -> "C"
+        else -> "У"
+    }
+    val fatShort = when (lang) {
+        "uz" -> "Y"
+        "en" -> "F"
+        else -> "Ж"
+    }
+    val repeatLabel = strings.historyRepeatWorkoutBtn
 
     Column(
         modifier = Modifier
@@ -1041,7 +1326,7 @@ private fun MealLogRowItem(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "ккал",
+                    text = strings.unitKcal,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextSecondary,
@@ -1051,15 +1336,15 @@ private fun MealLogRowItem(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MealMacroChip(text = "Б ${meal.proteinG.toInt()} г")
-            MealMacroChip(text = "У ${meal.carbsG.toInt()} г")
-            MealMacroChip(text = "Ж ${meal.fatsG.toInt()} г")
+            MealMacroChip(text = "$protShort ${formatMacroDisplay(meal.proteinG)} ${strings.unitGramShort}")
+            MealMacroChip(text = "$carbShort ${formatMacroDisplay(meal.carbsG)} ${strings.unitGramShort}")
+            MealMacroChip(text = "$fatShort ${formatMacroDisplay(meal.fatsG)} ${strings.unitGramShort}")
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MealActionChip(text = "Изменить", onClick = onEdit)
-            MealActionChip(text = "Повторить", onClick = onRepeat)
-            MealActionChip(text = "Удалить", onClick = onDelete, isDestructive = true)
+            MealActionChip(text = strings.commonEdit, onClick = onEdit)
+            MealActionChip(text = repeatLabel, onClick = onRepeat)
+            MealActionChip(text = strings.delete, onClick = onDelete, isDestructive = true)
         }
     }
 }
@@ -1104,31 +1389,87 @@ private fun MealActionChip(
     }
 }
 
-private fun formatFullDateWithWeekday(isoDate: String): String {
+private val gramsNumberRegex = Regex("""(\d+(?:[.,]\d+)?)""")
+
+private fun parseItemsGrams(portions: List<String>): Double? {
+    val total = portions.sumOf { raw ->
+        gramsNumberRegex.find(raw)?.groupValues?.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+    }
+    return total.takeIf { it > 0.0 }
+}
+
+private fun formatMacroDisplay(value: Double): String {
+    if (!value.isFinite()) return "0"
+    val rounded = round(value * 10.0) / 10.0
+    val asLong = rounded.toLong()
+    return if (abs(rounded - asLong.toDouble()) < 0.001) asLong.toString() else rounded.toString()
+}
+
+private fun formatFullDateWithWeekday(isoDate: String, lang: String): String {
     return runCatching {
         val d = LocalDate.parse(isoDate)
-        val weekday = when (d.dayOfWeek) {
-            DayOfWeek.MONDAY -> "Понедельник"
-            DayOfWeek.TUESDAY -> "Вторник"
-            DayOfWeek.WEDNESDAY -> "Среда"
-            DayOfWeek.THURSDAY -> "Четверг"
-            DayOfWeek.FRIDAY -> "Пятница"
-            DayOfWeek.SATURDAY -> "Суббота"
-            DayOfWeek.SUNDAY -> "Воскресенье"
-            else -> ""
+        when (lang.lowercase()) {
+            "uz" -> {
+                val weekday = when (d.dayOfWeek) {
+                    DayOfWeek.MONDAY -> "Dushanba"
+                    DayOfWeek.TUESDAY -> "Seshanba"
+                    DayOfWeek.WEDNESDAY -> "Chorshanba"
+                    DayOfWeek.THURSDAY -> "Payshanba"
+                    DayOfWeek.FRIDAY -> "Juma"
+                    DayOfWeek.SATURDAY -> "Shanba"
+                    DayOfWeek.SUNDAY -> "Yakshanba"
+                    else -> ""
+                }
+                val months = listOf(
+                    "yanvar", "fevral", "mart", "aprel", "may", "iyun",
+                    "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"
+                )
+                val month = months.getOrElse(d.monthNumber - 1) { "" }
+                "$weekday, ${d.dayOfMonth}-$month ${d.year}"
+            }
+            "en" -> {
+                val weekday = when (d.dayOfWeek) {
+                    DayOfWeek.MONDAY -> "Monday"
+                    DayOfWeek.TUESDAY -> "Tuesday"
+                    DayOfWeek.WEDNESDAY -> "Wednesday"
+                    DayOfWeek.THURSDAY -> "Thursday"
+                    DayOfWeek.FRIDAY -> "Friday"
+                    DayOfWeek.SATURDAY -> "Saturday"
+                    DayOfWeek.SUNDAY -> "Sunday"
+                    else -> ""
+                }
+                val months = listOf(
+                    "January", "February", "March", "April", "May", "June",
+                    "July", "August", "September", "October", "November", "December"
+                )
+                val month = months.getOrElse(d.monthNumber - 1) { "" }
+                "$weekday, $month ${d.dayOfMonth}, ${d.year}"
+            }
+            else -> {
+                val weekday = when (d.dayOfWeek) {
+                    DayOfWeek.MONDAY -> "Понедельник"
+                    DayOfWeek.TUESDAY -> "Вторник"
+                    DayOfWeek.WEDNESDAY -> "Среда"
+                    DayOfWeek.THURSDAY -> "Четверг"
+                    DayOfWeek.FRIDAY -> "Пятница"
+                    DayOfWeek.SATURDAY -> "Суббота"
+                    DayOfWeek.SUNDAY -> "Воскресенье"
+                    else -> ""
+                }
+                val months = listOf(
+                    "января", "февраля", "марта", "апреля", "мая", "июня",
+                    "июля", "августа", "сентября", "октября", "ноября", "декабря"
+                )
+                val month = months.getOrElse(d.monthNumber - 1) { "" }
+                "$weekday, ${d.dayOfMonth} $month ${d.year}"
+            }
         }
-        val months = listOf(
-            "января", "февраля", "марта", "апреля", "мая", "июня",
-            "июля", "августа", "сентября", "октября", "ноября", "декабря"
-        )
-        val month = months.getOrElse(d.monthNumber - 1) { "" }
-        "$weekday, ${d.dayOfMonth} $month ${d.year}"
     }.getOrElse { isoDate }
 }
 
-private fun formatLiters(ml: Int): String {
+private fun formatLiters(ml: Int, lang: String): String {
     val l = round((ml / 1000.0) * 10.0) / 10.0
-    return l.toString().replace('.', ',')
+    return if (lang.lowercase() == "en") l.toString() else l.toString().replace('.', ',')
 }
 
 private fun formatSpacedInt(value: Int): String {

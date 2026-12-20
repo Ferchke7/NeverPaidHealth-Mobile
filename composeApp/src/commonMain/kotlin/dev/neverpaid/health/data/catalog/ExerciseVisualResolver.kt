@@ -16,8 +16,14 @@ data class ExerciseVisualMeta(
 
 object ExerciseVisualResolver {
     private const val CDN_BASE = "https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises"
+    private const val STUDIO_BASE = "https://duda.uz/exercises/custom"
 
-    private data class Entry(val id: String, val name: String, val normalizedName: String)
+    private data class Entry(
+        val id: String,
+        val name: String,
+        val normalizedName: String,
+        val customUrls: List<String>? = null
+    )
 
     private fun dbChunk0(): String = """
 3_4_Sit-Up	3/4 Sit-Up
@@ -1170,6 +1176,33 @@ barbell bicep curl	Barbell_Curl
                 map[id] = Entry(id = id, name = name, normalizedName = normalizeKey(name))
             }
         }
+        val studioEntries = listOf(
+            Entry(
+                id = "Custom_Bulgarian_Split_Squat",
+                name = "Bulgarian Split Squat",
+                normalizedName = "bulgarian split squat",
+                customUrls = listOf("$STUDIO_BASE/bulgarian_split_squat/0.jpg", "$STUDIO_BASE/bulgarian_split_squat/1.jpg")
+            ),
+            Entry(
+                id = "Custom_Burpee",
+                name = "Burpee",
+                normalizedName = "burpee",
+                customUrls = listOf("$STUDIO_BASE/burpee/0.jpg", "$STUDIO_BASE/burpee/1.jpg")
+            ),
+            Entry(
+                id = "Custom_Mobility_Flow",
+                name = "Mobility & Stretching",
+                normalizedName = "mobility stretching",
+                customUrls = listOf("$STUDIO_BASE/mobility_flow/0.jpg", "$STUDIO_BASE/mobility_flow/1.jpg")
+            ),
+            Entry(
+                id = "Custom_Hip_Thrust",
+                name = "Hip Thrust Machine",
+                normalizedName = "hip thrust machine",
+                customUrls = listOf("$STUDIO_BASE/hip_thrust/0.jpg", "$STUDIO_BASE/hip_thrust/1.jpg")
+            )
+        )
+        studioEntries.forEach { map[it.id] = it }
         map
     }
 
@@ -1191,18 +1224,84 @@ barbell bicep curl	Barbell_Curl
         }
         map["rowing machine"] = "Rowing_Stationary"
         map["incline walking"] = "Walking_Treadmill"
-        map["mobility & stretching"] = "Dynamic_Back_Stretch"
-        map["mobility stretching"] = "Dynamic_Back_Stretch"
+        map["mobility & stretching"] = "Custom_Mobility_Flow"
+        map["mobility stretching"] = "Custom_Mobility_Flow"
         map["treadmill running"] = "Running_Treadmill"
         map["stationary cycling"] = "Bicycling_Stationary"
         map["jump rope"] = "Rope_Jumping"
+        map["bulgarian split squat"] = "Custom_Bulgarian_Split_Squat"
+        map["болгарские выпады"] = "Custom_Bulgarian_Split_Squat"
+        map["болгарские приседания"] = "Custom_Bulgarian_Split_Squat"
+        map["burpee"] = "Custom_Burpee"
+        map["burpees"] = "Custom_Burpee"
+        map["берпи"] = "Custom_Burpee"
+        map["беговая дорожка"] = "Running_Treadmill"
+        map["бег"] = "Running_Treadmill"
+        map["велотренажер"] = "Bicycling_Stationary"
+        map["гребной тренажер"] = "Rowing_Stationary"
+        map["гребля"] = "Rowing_Stationary"
+        map["скакалка"] = "Rope_Jumping"
+        map["ходьба в горку"] = "Walking_Treadmill"
+        map["эллипс"] = "Elliptical_Trainer"
+        map["эллипсоид"] = "Elliptical_Trainer"
+        map["растяжка"] = "Custom_Mobility_Flow"
+        map["растяжка и мобильность"] = "Custom_Mobility_Flow"
+        map["разминка"] = "Custom_Mobility_Flow"
+        map["жим в хаммере"] = "Leverage_Chest_Press"
+        map["бабочка"] = "Butterfly"
+        map["кроссовер"] = "Cable_Crossover"
+        map["отжимания на брусьях"] = "Dips_-_Chest_Version"
+        map["подъем на бицепс"] = "Barbell_Curl"
+        map["разгибание на трицепс"] = "Triceps_Pushdown"
+        map["ролик для пресса"] = "Barbell_Ab_Rollout"
+        map["shtanga yotib siqish"] = "Barbell_Bench_Press_-_Medium_Grip"
+        map["gantel yotib siqish"] = "Dumbbell_Bench_Press"
+        map["turnikda tortilish"] = "Pullups"
+        map["yuqori blokni tortish"] = "Wide-Grip_Lat_Pulldown"
+        map["pastki blokni tortish"] = "Seated_Cable_Rows"
+        map["shtanga bilan cho qqayish"] = "Barbell_Squat"
+        map["bolgar cho qqayishi"] = "Custom_Bulgarian_Split_Squat"
+        map["planka"] = "Plank"
+        map["byorpi"] = "Custom_Burpee"
+        map["yugurish yo lakchasi"] = "Running_Treadmill"
+        map["velotrenajyor"] = "Bicycling_Stationary"
+        map["eshkak eshish trenajyori"] = "Rowing_Stationary"
+        map["arqonda sakrash"] = "Rope_Jumping"
+        map["qiyalikda yurish"] = "Walking_Treadmill"
+        map["cho zilish"] = "Custom_Mobility_Flow"
         map
+    }
+
+    private val uuidMap: Map<String, String> by lazy {
+        mapOf(
+            "10000000-0000-0000-0000-000000000001" to "Barbell_Bench_Press_-_Medium_Grip",
+            "10000000-0000-0000-0000-000000000002" to "Barbell_Incline_Bench_Press_-_Medium_Grip",
+            "10000000-0000-0000-0000-000000000004" to "Dumbbell_Bench_Press",
+            "10000000-0000-0000-0000-000000000008" to "Dips_-_Chest_Version",
+            "10000000-0000-0000-0000-000000000010" to "Leverage_Chest_Press",
+            "10000000-0000-0000-0000-000000000011" to "Butterfly",
+            "20000000-0000-0000-0000-000000000001" to "Barbell_Deadlift",
+            "20000000-0000-0000-0000-000000000002" to "Bent_Over_Barbell_Row",
+            "20000000-0000-0000-0000-000000000003" to "Pullups",
+            "20000000-0000-0000-0000-000000000005" to "Wide-Grip_Lat_Pulldown",
+            "20000000-0000-0000-0000-000000000006" to "Seated_Cable_Rows",
+            "30000000-0000-0000-0000-000000000001" to "Barbell_Squat",
+            "30000000-0000-0000-0000-000000000003" to "Leg_Press",
+            "30000000-0000-0000-0000-000000000005" to "Custom_Bulgarian_Split_Squat",
+            "80000000-0000-0000-0000-000000000001" to "Plank",
+            "91000000-0000-0000-0000-000000000001" to "Running_Treadmill",
+            "91000000-0000-0000-0000-000000000002" to "Bicycling_Stationary",
+            "91000000-0000-0000-0000-000000000003" to "Rowing_Stationary",
+            "91000000-0000-0000-0000-000000000004" to "Rope_Jumping",
+            "91000000-0000-0000-0000-000000000005" to "Walking_Treadmill",
+            "91000000-0000-0000-0000-000000000006" to "Custom_Mobility_Flow"
+        )
     }
 
     private fun normalizeKey(raw: String): String {
         return raw.lowercase()
             .replace('ё', 'е')
-            .replace(Regex("[()_\\-/,]+"), " ")
+            .replace(Regex("[()_\\-/,.'‘’]+"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
     }
@@ -1211,21 +1310,45 @@ barbell bicep curl	Barbell_Curl
         return ExerciseVisualMeta(
             resolvedId = entry.id,
             resolvedName = displayName?.takeIf { it.isNotBlank() } ?: entry.name,
-            frameUrls = listOf(
+            frameUrls = entry.customUrls ?: listOf(
                 "$CDN_BASE/${entry.id}/0.jpg",
                 "$CDN_BASE/${entry.id}/1.jpg"
             )
         )
     }
 
+    private fun buildArchetypeFallback(name: String, fallbackMuscle: String?): ExerciseVisualMeta {
+        val m = fallbackMuscle?.lowercase().orEmpty()
+        val n = name.lowercase().replace('ё', 'е')
+        val slug = when {
+            n.contains("растяж") || n.contains("мобильн") || n.contains("stretch") || n.contains("mobility") ->
+                "mobility_flow"
+            n.contains("мостик") || n.contains("ягодич") || n.contains("hip thrust") ->
+                "hip_thrust"
+            m.contains("back") || m.contains("lat") || m.contains("bicep") || n.contains("тяга") || n.contains("подтяг") || n.contains("бицепс") ->
+                "archetype_upper_pull"
+            m.contains("quad") || m.contains("leg") || m.contains("hamstring") || m.contains("glute") || m.contains("calv") || n.contains("присед") || n.contains("ног") || n.contains("выпад") ->
+                "archetype_lower_body"
+            m.contains("core") || m.contains("abs") || m.contains("cardio") || n.contains("пресс") || n.contains("планк") || n.contains("кардио") ->
+                "archetype_core_cardio"
+            else -> "archetype_upper_push"
+        }
+        return ExerciseVisualMeta(
+            resolvedId = "custom_$slug",
+            resolvedName = name,
+            frameUrls = listOf("$STUDIO_BASE/$slug/0.jpg", "$STUDIO_BASE/$slug/1.jpg")
+        )
+    }
+
     /**
      * Resolves an exercise to its 2-frame visual demonstration URLs (0.jpg <-> 1.jpg).
-     * Checks sourceId first (if backend provided free-exercise-db ID), then exact ID, alias, normalized name, and word-overlap.
      */
     fun resolve(
         nameOrId: String,
         sourceId: String? = null,
-        exerciseId: String? = null
+        exerciseId: String? = null,
+        fallbackMuscle: String? = null,
+        includeArchetypeFallback: Boolean = false
     ): ExerciseVisualMeta {
         // 0. Priority: explicit sourceId (e.g., Barbell_Bench_Press_-_Medium_Grip)
         val cleanSource = sourceId?.trim()?.takeIf { it.isNotEmpty() }
@@ -1236,6 +1359,10 @@ barbell bicep curl	Barbell_Curl
 
         val cleanExId = exerciseId?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanExId != null) {
+            val uuidTarget = uuidMap[cleanExId.lowercase()]
+            if (uuidTarget != null) {
+                databaseById[uuidTarget]?.let { return buildVisual(it, nameOrId) }
+            }
             val byExId = databaseById[cleanExId] ?: databaseByLowerId[cleanExId.lowercase()]
             if (byExId != null) return buildVisual(byExId, nameOrId)
         }
@@ -1243,6 +1370,10 @@ barbell bicep curl	Barbell_Curl
         val clean = nameOrId.trim()
         if (clean.isEmpty()) {
             return ExerciseVisualMeta(resolvedId = null, resolvedName = "Exercise", frameUrls = emptyList())
+        }
+
+        uuidMap[clean.lowercase()]?.let { uuidTarget ->
+            databaseById[uuidTarget]?.let { return buildVisual(it) }
         }
 
         // 1. Direct ID lookup
@@ -1274,7 +1405,11 @@ barbell bicep curl	Barbell_Curl
         // 4. Word-overlap fuzzy match (mirrors getExerciseVisual step 4 in exerciseImages.ts)
         val words = norm.split(' ').filter { it.length > 2 }
         if (words.isEmpty()) {
-            return ExerciseVisualMeta(resolvedId = null, resolvedName = clean, frameUrls = emptyList())
+            return if (includeArchetypeFallback) {
+                buildArchetypeFallback(clean, fallbackMuscle)
+            } else {
+                ExerciseVisualMeta(resolvedId = null, resolvedName = clean, frameUrls = emptyList())
+            }
         }
 
         var bestEntry: Entry? = null
@@ -1301,6 +1436,8 @@ barbell bicep curl	Barbell_Curl
         val threshold = minOf(2, words.size)
         return if (bestEntry != null && bestScore >= threshold) {
             buildVisual(bestEntry, clean)
+        } else if (includeArchetypeFallback) {
+            buildArchetypeFallback(clean, fallbackMuscle)
         } else {
             ExerciseVisualMeta(resolvedId = null, resolvedName = clean, frameUrls = emptyList())
         }

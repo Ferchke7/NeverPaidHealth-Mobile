@@ -351,6 +351,96 @@ interface DudaStrings {
     val focusTestSoundBtn: String
     val focusStopAlarmBtn: String
     val focusAlarmRingingLabel: String
+
+    // Minimalist 2.0 Navigation, Auth & Screen Extensions
+    val pageTitleGym: String
+    val pageTitlePlan: String
+    val pageTitleNutrition: String
+    val pageTitleCoach: String
+    val authHeroHeadline: String
+    val authHeroSubtext: String
+    val authContinueGoogle: String
+    val authContinueGuest: String
+    val authOtherOptions: String
+    val authPasteTokenHint: String
+    val authSignInToken: String
+    val authSignInBrowser: String
+    val dashboardEmptyWorkout: String
+    val dashboardStartWorkoutBtn: String
+    val dashboardChangeDay: String
+    val dashboardSkipRestDay: String
+    val dashboardDeactivateProgram: String
+    val dashboardReorderBtn: String
+    val dashboardStarterTemplates: String
+    val dashboardChooseProgramTitle: String
+    val dashboardChooseProgramDesc: String
+    val dashboardBrowseProgramsBtn: String
+    val dashboardDeleteRoutineConfirm: String
+    val commonEdit: String
+    val commonDuplicate: String
+    val commonStart: String
+    val workoutColDistanceKm: String
+    val workoutColDurationMin: String
+    val workoutColDurationSec: String
+    val workoutColExtraWeightKg: String
+    val workoutColWeightKg: String
+    val workoutColWeightLbs: String
+    val workoutColRepsLabel: String
+    val workoutLastTimePrefix: String
+    val workoutTakePrevPrefix: String
+    val workoutHistoryLink: String
+    val workoutPlatesBtn: String
+    val workoutWarmupBtn: String
+    val workoutNoteBtn: String
+    val workoutSwapBtn: String
+    val workoutRemoveExerciseBtn: String
+    val workoutApplyWarmupBtn: String
+    val historyTop3Tab: String
+    val historyRecent3Tab: String
+    val workoutCardioSummaryLabel: String
+    val unitKm: String
+    val unitMin: String
+    val unitSec: String
+    val unitMl: String
+    val unitGramShort: String
+    val unitCm: String
+    val programsTabMine: String
+    val programsTabOfficial: String
+    val programsTabCommunity: String
+    val programsCreateBtn: String
+    val programsRestDayLabel: String
+    val exercisesCreateCustomBtn: String
+    val exercisesMeasurementWeightReps: String
+    val exercisesMeasurementBodyweight: String
+    val exercisesMeasurementCardio: String
+    val exercisesMeasurementDuration: String
+    val exercisesMeasurementTypeLabel: String
+    val todoFocusMinutesLabel: String
+    val todoQuickAddPlaceholder: String
+    val todoActivityLogTitle: String
+    val todoNoTasksToday: String
+    val nutritionOverTargetFormat: String
+    val nutritionEatenLabel: String
+    val nutritionOfTargetFormat: String
+    val nutritionTabManual: String
+    val nutritionTabAi: String
+    val nutritionTabCatalog: String
+    val nutritionAiEstimateBadge: String
+    val nutritionEditMealTitle: String
+    val nutritionPortionGramsLabel: String
+    val progressTabStandards: String
+    val historyShowCalendar: String
+    val historyClearDateFilter: String
+    val historyRepeatWorkoutBtn: String
+    val bodyEmptyTitle: String
+    val bodyEmptyDesc: String
+    val coachEmptyHint: String
+    val coachInputPlaceholder: String
+    val coachClearBtn: String
+    val coachSurveyBtn: String
+    val coachStartSuggestedBtn: String
+    val profileFeedbackTitle: String
+    val profileGoalsSavedToast: String
 }
 
 object RuDudaStrings : DudaStrings {
@@ -681,6 +771,94 @@ object RuDudaStrings : DudaStrings {
     override val focusTestSoundBtn = "Тест"
     override val focusStopAlarmBtn = "Остановить"
     override val focusAlarmRingingLabel = "Сигнал таймера звучит…"
+    override val pageTitleGym = "Зал"
+    override val pageTitlePlan = "План на день"
+    override val pageTitleNutrition = "Дневник питания"
+    override val pageTitleCoach = "Персональный тренер"
+    override val authHeroHeadline = "Тренировки, план дня и питание в одном ритме."
+    override val authHeroSubtext = "Прошлые веса прямо у штанги, честный таймер отдыха и синхронизация между устройствами."
+    override val authContinueGoogle = "Продолжить с Google"
+    override val authContinueGuest = "Продолжить без аккаунта"
+    override val authOtherOptions = "Другие способы входа (браузер / токен)"
+    override val authPasteTokenHint = "Вставьте токен доступа"
+    override val authSignInToken = "Войти по токену"
+    override val authSignInBrowser = "Через браузер"
+    override val dashboardEmptyWorkout = "+ Пустая тренировка"
+    override val dashboardStartWorkoutBtn = "Начать тренировку"
+    override val dashboardChangeDay = "Сменить день"
+    override val dashboardSkipRestDay = "Пропустить день отдыха"
+    override val dashboardDeactivateProgram = "Отключить программу"
+    override val dashboardReorderBtn = "Порядок"
+    override val dashboardStarterTemplates = "Базовые шаблоны"
+    override val dashboardChooseProgramTitle = "Выберите программу под свою цель"
+    override val dashboardChooseProgramDesc = "Готовые сплиты Верх/Низ, Жим/Тяга/Ноги и Фулбоди с автоматическим расчётом весов и отдыха."
+    override val dashboardBrowseProgramsBtn = "Выбрать программу"
+    override val dashboardDeleteRoutineConfirm = "Удалить шаблон?"
+    override val commonEdit = "Изменить"
+    override val commonDuplicate = "Копия"
+    override val commonStart = "Начать"
+    override val workoutColDistanceKm = "Дистанция, км"
+    override val workoutColDurationMin = "Время, мин"
+    override val workoutColDurationSec = "Сек"
+    override val workoutColExtraWeightKg = "+Доп. кг"
+    override val workoutColWeightKg = "Вес, кг"
+    override val workoutColWeightLbs = "Вес, lb"
+    override val workoutColRepsLabel = "Повторы"
+    override val workoutLastTimePrefix = "В прошлый раз:"
+    override val workoutTakePrevPrefix = "Взять"
+    override val workoutHistoryLink = "История ›"
+    override val workoutPlatesBtn = "Блины"
+    override val workoutWarmupBtn = "Разминка"
+    override val workoutNoteBtn = "Заметка"
+    override val workoutSwapBtn = "Заменить"
+    override val workoutRemoveExerciseBtn = "Убрать"
+    override val workoutApplyWarmupBtn = "Добавить разминочные подходы"
+    override val historyTop3Tab = "Лучшие 3 (PR)"
+    override val historyRecent3Tab = "Последние 3"
+    override val workoutCardioSummaryLabel = "Кардио"
+    override val unitKm = "км"
+    override val unitMin = "мин"
+    override val unitSec = "сек"
+    override val unitMl = "мл"
+    override val unitGramShort = "г"
+    override val unitCm = "см"
+    override val programsTabMine = "Мои"
+    override val programsTabOfficial = "Официальные"
+    override val programsTabCommunity = "Сообщество"
+    override val programsCreateBtn = "+ Создать сплит"
+    override val programsRestDayLabel = "День отдыха"
+    override val exercisesCreateCustomBtn = "+ Своё"
+    override val exercisesMeasurementWeightReps = "Вес × повторы"
+    override val exercisesMeasurementBodyweight = "Свой вес (+доп. кг)"
+    override val exercisesMeasurementCardio = "Дистанция + время"
+    override val exercisesMeasurementDuration = "Только время (сек)"
+    override val exercisesMeasurementTypeLabel = "Тип учёта"
+    override val todoFocusMinutesLabel = "Фокус"
+    override val todoQuickAddPlaceholder = "Новая задача на выбранный день..."
+    override val todoActivityLogTitle = "Журнал фокуса"
+    override val todoNoTasksToday = "На этот день задач пока нет"
+    override val nutritionOverTargetFormat = "Сверх цели на %d ккал"
+    override val nutritionEatenLabel = "Съедено"
+    override val nutritionOfTargetFormat = "из %d ккал"
+    override val nutritionTabManual = "Вручную"
+    override val nutritionTabAi = "ИИ по фото/тексту"
+    override val nutritionTabCatalog = "База блюд"
+    override val nutritionAiEstimateBadge = "Оценка ИИ"
+    override val nutritionEditMealTitle = "Редактировать приём пищи"
+    override val nutritionPortionGramsLabel = "Порция (г)"
+    override val progressTabStandards = "1ПМ и стандарты"
+    override val historyShowCalendar = "Календарь"
+    override val historyClearDateFilter = "Показать все даты"
+    override val historyRepeatWorkoutBtn = "Повторить"
+    override val bodyEmptyTitle = "Пока нет замеров тела"
+    override val bodyEmptyDesc = "Запишите первое взвешивание или обхваты, чтобы видеть честную динамику и расчёт TDEE."
+    override val coachEmptyHint = "Спросите про рабочий вес, замену упражнения при боли или план на сегодня"
+    override val coachInputPlaceholder = "Спросить тренера..."
+    override val coachClearBtn = "Очистить"
+    override val coachSurveyBtn = "Опрос ЦНС"
+    override val coachStartSuggestedBtn = "Начать эту тренировку"
+    override val profileFeedbackTitle = "Идеи и обратная связь"
+    override val profileGoalsSavedToast = "Настройки и цели сохранены"
 }
 
 object UzDudaStrings : DudaStrings {
@@ -1011,6 +1189,94 @@ object UzDudaStrings : DudaStrings {
     override val focusTestSoundBtn = "Sinov"
     override val focusStopAlarmBtn = "To'xtatish"
     override val focusAlarmRingingLabel = "Taymer signali chalinmoqda…"
+    override val pageTitleGym = "Zal"
+    override val pageTitlePlan = "Kunlik reja"
+    override val pageTitleNutrition = "Oziqlanish kundaligi"
+    override val pageTitleCoach = "Shaxsiy murabbiy"
+    override val authHeroHeadline = "Mashg'ulotlar, kun rejasi va oziqlanish bir maromda."
+    override val authHeroSubtext = "Oldingi vaznlar shundoq shtanga oldida, halol dam olish taymeri va sinxronizatsiya."
+    override val authContinueGoogle = "Google orqali kirish"
+    override val authContinueGuest = "Mehmon sifatida boshlash"
+    override val authOtherOptions = "Boshqa kirish usullari (brauzer / token)"
+    override val authPasteTokenHint = "Kirish tokenini kiriting"
+    override val authSignInToken = "Token bilan kirish"
+    override val authSignInBrowser = "Brauzer"
+    override val dashboardEmptyWorkout = "+ Bo'sh mashg'ulot"
+    override val dashboardStartWorkoutBtn = "Mashg'ulotni boshlash"
+    override val dashboardChangeDay = "Kunni almashtirish"
+    override val dashboardSkipRestDay = "Dam olish kunini o'tkazish"
+    override val dashboardDeactivateProgram = "Dasturni o'chirish"
+    override val dashboardReorderBtn = "Tartib"
+    override val dashboardStarterTemplates = "Boshlang'ich shablonlar"
+    override val dashboardChooseProgramTitle = "Maqsadingizga mos dasturni tanlang"
+    override val dashboardChooseProgramDesc = "Tayyor Yuqori/Past, PPL va Fullbody splitlari avtomatik vazn va dam olish hisobi bilan."
+    override val dashboardBrowseProgramsBtn = "Dastur tanlash"
+    override val dashboardDeleteRoutineConfirm = "Shablon o'chirilsinmi?"
+    override val commonEdit = "Tahrirlash"
+    override val commonDuplicate = "Nusxa"
+    override val commonStart = "Boshlash"
+    override val workoutColDistanceKm = "Masofa, km"
+    override val workoutColDurationMin = "Vaqt, daq"
+    override val workoutColDurationSec = "Sek"
+    override val workoutColExtraWeightKg = "+Qo'sh. kg"
+    override val workoutColWeightKg = "Vazn, kg"
+    override val workoutColWeightLbs = "Vazn, lb"
+    override val workoutColRepsLabel = "Takror"
+    override val workoutLastTimePrefix = "O'tgan safar:"
+    override val workoutTakePrevPrefix = "Olish"
+    override val workoutHistoryLink = "Tarix ›"
+    override val workoutPlatesBtn = "Disklar"
+    override val workoutWarmupBtn = "Qizdirish"
+    override val workoutNoteBtn = "Izoh"
+    override val workoutSwapBtn = "Almashtirish"
+    override val workoutRemoveExerciseBtn = "Olib tashlash"
+    override val workoutApplyWarmupBtn = "Qizdirish yondashuvlarini qo'shish"
+    override val historyTop3Tab = "Eng yaxshi 3 (PR)"
+    override val historyRecent3Tab = "So'nggi 3"
+    override val workoutCardioSummaryLabel = "Kardio"
+    override val unitKm = "km"
+    override val unitMin = "daq"
+    override val unitSec = "sek"
+    override val unitMl = "ml"
+    override val unitGramShort = "g"
+    override val unitCm = "sm"
+    override val programsTabMine = "Mening"
+    override val programsTabOfficial = "Rasmiy"
+    override val programsTabCommunity = "Hamjamiyat"
+    override val programsCreateBtn = "+ Split yaratish"
+    override val programsRestDayLabel = "Dam olish kuni"
+    override val exercisesCreateCustomBtn = "+ O'zimniki"
+    override val exercisesMeasurementWeightReps = "Vazn × takror"
+    override val exercisesMeasurementBodyweight = "O'z vazni (+qo'sh. kg)"
+    override val exercisesMeasurementCardio = "Masofa + vaqt"
+    override val exercisesMeasurementDuration = "Faqat vaqt (sek)"
+    override val exercisesMeasurementTypeLabel = "Hisob turi"
+    override val todoFocusMinutesLabel = "Fokus"
+    override val todoQuickAddPlaceholder = "Tanlangan kunga yangi vazifa..."
+    override val todoActivityLogTitle = "Fokus jurnali"
+    override val todoNoTasksToday = "Bu kunga hozircha vazifalar yo'q"
+    override val nutritionOverTargetFormat = "Maqsaddan %d kkal ko'p"
+    override val nutritionEatenLabel = "Yeyildi"
+    override val nutritionOfTargetFormat = "%d kkaldan"
+    override val nutritionTabManual = "Qo'lda"
+    override val nutritionTabAi = "Foto/matn AI"
+    override val nutritionTabCatalog = "Taomlar bazasi"
+    override val nutritionAiEstimateBadge = "AI bahosi"
+    override val nutritionEditMealTitle = "Taomni tahrirlash"
+    override val nutritionPortionGramsLabel = "Porsiya (g)"
+    override val progressTabStandards = "1TM va standartlar"
+    override val historyShowCalendar = "Taqvim"
+    override val historyClearDateFilter = "Barcha sanalar"
+    override val historyRepeatWorkoutBtn = "Takrorlash"
+    override val bodyEmptyTitle = "Hozircha tana o'lchovlari yo'q"
+    override val bodyEmptyDesc = "Dinamikani va TDEE hisobini ko'rish uchun birinchi vazn o'lchovini kiriting."
+    override val coachEmptyHint = "Ishchi vazn, mashqni almashtirish yoki bugungi reja haqida so'rang"
+    override val coachInputPlaceholder = "Murabbiydan so'rash..."
+    override val coachClearBtn = "Tozalash"
+    override val coachSurveyBtn = "MSK so'rovi"
+    override val coachStartSuggestedBtn = "Ushbu mashg'ulotni boshlash"
+    override val profileFeedbackTitle = "G'oyalar va fikr-mulohaza"
+    override val profileGoalsSavedToast = "Sozlamalar va maqsadlar saqlandi"
 }
 
 object EnDudaStrings : DudaStrings {
@@ -1341,6 +1607,94 @@ object EnDudaStrings : DudaStrings {
     override val focusTestSoundBtn = "Test"
     override val focusStopAlarmBtn = "Stop Alarm"
     override val focusAlarmRingingLabel = "Timer alarm ringing…"
+    override val pageTitleGym = "Gym"
+    override val pageTitlePlan = "Daily Plan"
+    override val pageTitleNutrition = "Nutrition Log"
+    override val pageTitleCoach = "Personal Coach"
+    override val authHeroHeadline = "Workouts, daily plan, and nutrition in one rhythm."
+    override val authHeroSubtext = "Previous weights right at the bar, honest rest timer, and cross-device sync."
+    override val authContinueGoogle = "Continue with Google"
+    override val authContinueGuest = "Continue as guest"
+    override val authOtherOptions = "Other sign-in options (browser / token)"
+    override val authPasteTokenHint = "Paste access token"
+    override val authSignInToken = "Sign in"
+    override val authSignInBrowser = "Browser"
+    override val dashboardEmptyWorkout = "+ Empty Workout"
+    override val dashboardStartWorkoutBtn = "Start Workout"
+    override val dashboardChangeDay = "Switch Day"
+    override val dashboardSkipRestDay = "Skip Rest Day"
+    override val dashboardDeactivateProgram = "Deactivate Program"
+    override val dashboardReorderBtn = "Reorder"
+    override val dashboardStarterTemplates = "Starter Templates"
+    override val dashboardChooseProgramTitle = "Choose a program for your goal"
+    override val dashboardChooseProgramDesc = "Ready-made Upper/Lower, Push/Pull/Legs, and Full Body splits with smart progression."
+    override val dashboardBrowseProgramsBtn = "Browse Programs"
+    override val dashboardDeleteRoutineConfirm = "Delete routine?"
+    override val commonEdit = "Edit"
+    override val commonDuplicate = "Duplicate"
+    override val commonStart = "Start"
+    override val workoutColDistanceKm = "Distance, km"
+    override val workoutColDurationMin = "Time, min"
+    override val workoutColDurationSec = "Sec"
+    override val workoutColExtraWeightKg = "+Extra kg"
+    override val workoutColWeightKg = "Weight, kg"
+    override val workoutColWeightLbs = "Weight, lb"
+    override val workoutColRepsLabel = "Reps"
+    override val workoutLastTimePrefix = "Last time:"
+    override val workoutTakePrevPrefix = "Use"
+    override val workoutHistoryLink = "History ›"
+    override val workoutPlatesBtn = "Plates"
+    override val workoutWarmupBtn = "Warmup"
+    override val workoutNoteBtn = "Note"
+    override val workoutSwapBtn = "Swap"
+    override val workoutRemoveExerciseBtn = "Remove"
+    override val workoutApplyWarmupBtn = "Add Warmup Sets"
+    override val historyTop3Tab = "Top 3 (PR)"
+    override val historyRecent3Tab = "Recent 3"
+    override val workoutCardioSummaryLabel = "Cardio"
+    override val unitKm = "km"
+    override val unitMin = "min"
+    override val unitSec = "sec"
+    override val unitMl = "ml"
+    override val unitGramShort = "g"
+    override val unitCm = "cm"
+    override val programsTabMine = "Mine"
+    override val programsTabOfficial = "Official"
+    override val programsTabCommunity = "Community"
+    override val programsCreateBtn = "+ Create Split"
+    override val programsRestDayLabel = "Rest Day"
+    override val exercisesCreateCustomBtn = "+ Custom"
+    override val exercisesMeasurementWeightReps = "Weight × reps"
+    override val exercisesMeasurementBodyweight = "Bodyweight (+extra kg)"
+    override val exercisesMeasurementCardio = "Distance + time"
+    override val exercisesMeasurementDuration = "Duration only (sec)"
+    override val exercisesMeasurementTypeLabel = "Measurement Type"
+    override val todoFocusMinutesLabel = "Focus"
+    override val todoQuickAddPlaceholder = "New task for selected day..."
+    override val todoActivityLogTitle = "Focus Log"
+    override val todoNoTasksToday = "No tasks scheduled for this day"
+    override val nutritionOverTargetFormat = "Over target by %d kcal"
+    override val nutritionEatenLabel = "Eaten"
+    override val nutritionOfTargetFormat = "of %d kcal"
+    override val nutritionTabManual = "Manual"
+    override val nutritionTabAi = "AI Photo/Text"
+    override val nutritionTabCatalog = "Food Catalog"
+    override val nutritionAiEstimateBadge = "AI Estimate"
+    override val nutritionEditMealTitle = "Edit Meal"
+    override val nutritionPortionGramsLabel = "Portion (g)"
+    override val progressTabStandards = "1RM & Standards"
+    override val historyShowCalendar = "Calendar"
+    override val historyClearDateFilter = "Show all dates"
+    override val historyRepeatWorkoutBtn = "Repeat"
+    override val bodyEmptyTitle = "No body logs yet"
+    override val bodyEmptyDesc = "Log your first weigh-in or circumferences to track real trends and TDEE."
+    override val coachEmptyHint = "Ask about working weights, pain-free swaps, or today's workout plan"
+    override val coachInputPlaceholder = "Ask coach..."
+    override val coachClearBtn = "Clear"
+    override val coachSurveyBtn = "Readiness Check"
+    override val coachStartSuggestedBtn = "Start This Workout"
+    override val profileFeedbackTitle = "Ideas & Feedback"
+    override val profileGoalsSavedToast = "Settings and goals saved"
 }
 
 fun getDudaStrings(languageCode: String): DudaStrings {
