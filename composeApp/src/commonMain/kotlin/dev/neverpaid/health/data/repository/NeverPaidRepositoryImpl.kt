@@ -99,6 +99,9 @@ class NeverPaidRepositoryImpl(
     private val templateSyncMutex = Mutex()
     private var activeWorkoutSyncJob: Job? = null
     private var pendingLocalWorkoutId: String? = null
+    private var activeWorkoutVersion: Long = 0L
+    private val unsyncedLocalWorkoutIds = mutableSetOf<String>()
+    private val dirtyActiveWorkoutIds = mutableSetOf<String>()
     private val routineForkAliases = mutableMapOf<String, String>()
     private val programForkAliases = mutableMapOf<String, String>()
     private val json = Json {
@@ -372,6 +375,11 @@ class NeverPaidRepositoryImpl(
     override suspend fun logout() {
         activeWorkoutSyncJob?.cancel()
         pendingLocalWorkoutId = null
+        unsyncedLocalWorkoutIds.clear()
+        dirtyActiveWorkoutIds.clear()
+        activeWorkoutVersion = 0L
+        previousSetsMapFlow.value = emptyMap()
+        previousNotesMapFlow.value = emptyMap()
         apiClient?.logout()
         DudaLocalStorage.clearAuthSession()
         isAuthenticatedFlow.value = false
@@ -749,29 +757,55 @@ class NeverPaidRepositoryImpl(
         if (history.isEmpty()) return exercises
         return exercises.map { ex ->
             val records = SetHistoryCalculator.extractExerciseHistory(history, ex.exerciseId, ex.exerciseName)
-            if (records.isEmpty()) {
+            val latestWorkoutSets = SetHistoryCalculator.latestWorkoutSets(records)
+            if (latestWorkoutSets.isEmpty()) {
                 ex
             } else {
-                val sortedByDate = records.sortedByDescending { it.dateEpochMs }
-                val latestWorkoutId = sortedByDate.firstOrNull()?.workoutId
-                val latestWorkoutSets = sortedByDate.filter { it.workoutId == latestWorkoutId }
                 ex.copy(
                     sets = ex.sets.mapIndexed { idx, s ->
-                        val prev = latestWorkoutSets.find { it.setNumber == s.setNumber }
-                            ?: latestWorkoutSets.getOrNull(idx)
-                            ?: sortedByDate.firstOrNull()
-                        if (prev != null && s.previousWeightKg == null) {
-                            s.copy(
-                                previousWeightKg = prev.weightKg,
-                                previousReps = prev.reps
-                            )
-                        } else {
+                        if (s.previousWeightKg != null && s.previousReps != null) {
                             s
+                        } else {
+                            val prev = SetHistoryCalculator.findPreviousRecordForSet(latestWorkoutSets, s.setNumber, idx)
+                            if (prev != null) {
+                                s.copy(
+                                    previousWeightKg = s.previousWeightKg ?: prev.weightKg,
+                                    previousReps = s.previousReps ?: prev.reps
+                                )
+                            } else {
+                                s
+                            }
                         }
                     }
                 )
             }
         }
+    }
+
+    private fun lookupPreviousSets(
+        items: Map<String, List<PreviousSetData>>,
+        exercise: WorkoutExercise
+    ): List<PreviousSetData> {
+        val raw = exercise.exerciseName.trim()
+        val lower = raw.lowercase()
+        val clean = SetHistoryCalculator.cleanStringAlphanumeric(raw)
+        val norm = SetHistoryCalculator.normalizeExerciseName(raw)
+        val canon = SetHistoryCalculator.canonicalExerciseKey(raw)
+
+        val direct = items[exercise.exerciseId]
+            ?: items[raw]
+            ?: items[lower]
+            ?: clean.takeIf { it.isNotEmpty() }?.let { items[it] }
+            ?: norm.takeIf { it.isNotEmpty() }?.let { items[it] }
+            ?: canon.takeIf { it.isNotEmpty() }?.let { items[it] }
+        if (!direct.isNullOrEmpty()) return direct
+
+        if (canon.isNotEmpty()) {
+            return items.entries.firstOrNull { (k, v) ->
+                v.isNotEmpty() && SetHistoryCalculator.canonicalExerciseKey(k) == canon
+            }?.value.orEmpty()
+        }
+        return emptyList()
     }
 
     override fun startWorkout(title: String, routine: Routine?): Workout {
@@ -849,6 +883,7 @@ class NeverPaidRepositoryImpl(
 
         // Sync start with backend & fetch previous sets/notes (matching useStartWorkout.ts)
         if (apiClient != null && !isGuestUser()) {
+            unsyncedLocalWorkoutIds.add(workoutId)
             pendingLocalWorkoutId = workoutId
             scope.launch {
                 try {
@@ -861,7 +896,9 @@ class NeverPaidRepositoryImpl(
                             exercises = buildWorkoutExercisePayloads(newWorkout.exercises, forceCompleted = false)
                         )
                     )
+                    unsyncedLocalWorkoutIds.remove(workoutId)
                 } catch (_: Exception) {
+                    // Keep workoutId in unsyncedLocalWorkoutIds so a 204 from GET /workouts/active will not delete it
                 } finally {
                     if (pendingLocalWorkoutId == workoutId) {
                         pendingLocalWorkoutId = null
@@ -876,23 +913,35 @@ class NeverPaidRepositoryImpl(
     }
 
     private suspend fun fetchPreviousForActiveWorkout(workout: Workout) {
-        val client = apiClient ?: return
         if (workout.exercises.isEmpty()) return
+
+        // Hydrate from local history first so PREV never stays empty offline or while waiting for the API
+        activeWorkoutFlow.value?.takeIf { it.id == workout.id }?.let { current ->
+            val localHydrated = hydrateLocalPreviousSets(current.exercises)
+            if (localHydrated != current.exercises) {
+                val updatedLocal = current.copy(exercises = localHydrated)
+                activeWorkoutFlow.value = updatedLocal
+                DudaLocalStorage.setActiveWorkoutDraft(updatedLocal)
+            }
+        }
+
+        val client = apiClient ?: return
         try {
             val ids = workout.exercises.map { it.exerciseId }.distinct()
             val names = workout.exercises.map { it.exerciseName }.distinct()
             val prevResp = client.getPreviousPerformance(ids, names)
-            previousSetsMapFlow.value = prevResp.items
-            previousNotesMapFlow.value = prevResp.notes
+            if (prevResp.items.isNotEmpty()) {
+                previousSetsMapFlow.value = previousSetsMapFlow.value + prevResp.items
+            }
+            if (prevResp.notes.isNotEmpty()) {
+                previousNotesMapFlow.value = previousNotesMapFlow.value + prevResp.notes
+            }
 
             val current = activeWorkoutFlow.value ?: return
             if (current.id != workout.id) return
 
             val enrichedExercises = current.exercises.map { ex ->
-                val prevSets = prevResp.items[ex.exerciseId]
-                    ?: prevResp.items[ex.exerciseName]
-                    ?: prevResp.items[ex.exerciseName.lowercase()]
-                    ?: emptyList()
+                val prevSets = lookupPreviousSets(prevResp.items, ex)
                 val updatedSets = ex.sets.mapIndexed { idx, set ->
                     val matchPrev = prevSets.find { it.setNumber == set.setNumber }
                         ?: prevSets.getOrNull(idx)
@@ -908,10 +957,13 @@ class NeverPaidRepositoryImpl(
                 }
                 ex.copy(sets = updatedSets)
             }
-            val updatedWorkout = current.copy(exercises = enrichedExercises)
+            val finalExercises = hydrateLocalPreviousSets(enrichedExercises)
+            val updatedWorkout = current.copy(exercises = finalExercises)
             activeWorkoutFlow.value = updatedWorkout
             DudaLocalStorage.setActiveWorkoutDraft(updatedWorkout)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            // Keep existing local PREV data intact if the network request fails
+        }
     }
 
     private fun buildWorkoutExercisePayloads(
@@ -941,28 +993,65 @@ class NeverPaidRepositoryImpl(
         }
     }
 
-    private fun normalizeRemoteActiveWorkout(remote: Workout): Workout {
+    internal fun normalizeRemoteActiveWorkout(remote: Workout, existing: Workout? = null): Workout {
         val parsedStartMs = if (remote.startTimeEpochMs > 0L) {
             remote.startTimeEpochMs
         } else {
             runCatching { Instant.parse(remote.startedAt).toEpochMilliseconds() }
                 .getOrElse { PlatformBridge.currentTimeMillis() }
         }
+        val matchingExistingWorkout = existing?.takeIf { it.id == remote.id }
+        val unusedExistingExercises = matchingExistingWorkout?.exercises?.toMutableList() ?: mutableListOf()
+
         val normalizedExercises = remote.exercises.mapIndexed { exIdx, ex ->
-            ex.copy(
-                instanceId = ex.instanceId.ifBlank { PlatformBridge.generateUuid() },
-                orderIndex = ex.orderIndex.takeIf { it >= 0 } ?: exIdx,
-                sets = ex.sets.mapIndexed { sIdx, s ->
-                    s.copy(
-                        id = s.id.ifBlank { PlatformBridge.generateUuid() },
-                        setNumber = if (s.setNumber > 0) s.setNumber else sIdx + 1
-                    )
+            val resolvedOrderIndex = ex.orderIndex.takeIf { it >= 0 } ?: exIdx
+            val matchedEx = if (unusedExistingExercises.isNotEmpty()) {
+                val found = unusedExistingExercises.find {
+                    it.exerciseId == ex.exerciseId && it.orderIndex == resolvedOrderIndex
+                } ?: unusedExistingExercises.find {
+                    it.exerciseId == ex.exerciseId
+                } ?: unusedExistingExercises.find {
+                    it.orderIndex == resolvedOrderIndex
                 }
+                if (found != null) unusedExistingExercises.remove(found)
+                found
+            } else null
+
+            val mergedSets = ex.sets.mapIndexed { sIdx, s ->
+                val resolvedSetNumber = if (s.setNumber > 0) s.setNumber else sIdx + 1
+                val matchedSet = matchedEx?.sets?.find { s.id.isNotBlank() && it.id == s.id }
+                    ?: matchedEx?.sets?.find { it.setNumber == resolvedSetNumber }
+                    ?: matchedEx?.sets?.getOrNull(sIdx)
+                s.copy(
+                    id = s.id.ifBlank { matchedSet?.id?.takeIf { it.isNotBlank() } ?: PlatformBridge.generateUuid() },
+                    setNumber = resolvedSetNumber,
+                    previousWeightKg = s.previousWeightKg ?: matchedSet?.previousWeightKg,
+                    previousReps = s.previousReps ?: matchedSet?.previousReps
+                )
+            }
+
+            enrichExerciseMetadata(
+                ex.copy(
+                    instanceId = ex.instanceId.ifBlank {
+                        matchedEx?.instanceId?.takeIf { it.isNotBlank() } ?: PlatformBridge.generateUuid()
+                    },
+                    primaryMuscleGroup = ex.primaryMuscleGroup.ifBlank { matchedEx?.primaryMuscleGroup.orEmpty() },
+                    equipment = ex.equipment.ifBlank { matchedEx?.equipment.orEmpty() },
+                    notes = ex.notes.ifBlank { matchedEx?.notes.orEmpty() },
+                    orderIndex = resolvedOrderIndex,
+                    sets = mergedSets
+                )
             )
         }
+
+        val hydratedExercises = hydrateLocalPreviousSets(normalizedExercises)
         return remote.copy(
+            routineId = remote.routineId ?: matchingExistingWorkout?.routineId,
+            programId = remote.programId ?: matchingExistingWorkout?.programId,
+            programDayNumber = remote.programDayNumber ?: matchingExistingWorkout?.programDayNumber,
+            notes = remote.notes.ifBlank { matchingExistingWorkout?.notes.orEmpty() },
             startTimeEpochMs = parsedStartMs,
-            exercises = normalizedExercises,
+            exercises = hydratedExercises,
             isFinished = false
         )
     }
@@ -977,26 +1066,43 @@ class NeverPaidRepositoryImpl(
         }
 
         if (remote != null) {
-            val normalized = normalizeRemoteActiveWorkout(remote)
             val cur = activeWorkoutFlow.value
-            if (cur == null || cur.id != normalized.id || (pendingLocalWorkoutId != normalized.id && activeWorkoutSyncJob?.isActive != true)) {
-                activeWorkoutFlow.value = normalized
-                DudaLocalStorage.setActiveWorkoutDraft(normalized)
-                publishLiveWorkoutWidget(normalized)
-                fetchPreviousForActiveWorkout(normalized)
+            val hasLocalPendingChanges = cur != null &&
+                cur.id == remote.id &&
+                (pendingLocalWorkoutId == cur.id ||
+                    activeWorkoutSyncJob?.isActive == true ||
+                    cur.id in dirtyActiveWorkoutIds ||
+                    cur.id in unsyncedLocalWorkoutIds)
+            if (hasLocalPendingChanges && cur != null) {
+                val hydratedLocal = cur.copy(exercises = hydrateLocalPreviousSets(cur.exercises))
+                if (hydratedLocal != cur) {
+                    activeWorkoutFlow.value = hydratedLocal
+                    DudaLocalStorage.setActiveWorkoutDraft(hydratedLocal)
+                }
+                if (hydratedLocal.exercises.any { ex -> ex.sets.any { it.previousWeightKg == null || it.previousReps == null } }) {
+                    fetchPreviousForActiveWorkout(hydratedLocal)
+                }
+                return activeWorkoutFlow.value
             }
-            return normalized
+
+            val normalized = normalizeRemoteActiveWorkout(remote, cur)
+            activeWorkoutFlow.value = normalized
+            DudaLocalStorage.setActiveWorkoutDraft(normalized)
+            publishLiveWorkoutWidget(normalized)
+            fetchPreviousForActiveWorkout(normalized)
+            return activeWorkoutFlow.value ?: normalized
         } else {
             val cur = activeWorkoutFlow.value
-            if (cur != null && pendingLocalWorkoutId != cur.id) {
+            if (cur != null && pendingLocalWorkoutId != cur.id && cur.id !in unsyncedLocalWorkoutIds) {
                 activeWorkoutFlow.value = null
                 isActiveWorkoutSheetOpenFlow.value = false
                 DudaLocalStorage.setActiveWorkoutDraft(null)
                 DudaLocalStorage.setRestTimerState(null)
                 PlatformBridge.cancelTimerNotification(TimerNotificationIds.REST)
                 publishLiveWorkoutWidget(null)
+                return null
             }
-            return null
+            return cur
         }
     }
 
@@ -1061,6 +1167,8 @@ class NeverPaidRepositoryImpl(
         }
 
         if (apiClient != null && !isGuestUser()) {
+            val sentVersion = ++activeWorkoutVersion
+            dirtyActiveWorkoutIds.add(updated.id)
             activeWorkoutSyncJob?.cancel()
             activeWorkoutSyncJob = scope.launch {
                 delay(450)
@@ -1075,7 +1183,13 @@ class NeverPaidRepositoryImpl(
                             exercises = buildWorkoutExercisePayloads(latest.exercises, forceCompleted = false)
                         )
                     )
-                } catch (_: Exception) {}
+                    if (activeWorkoutVersion == sentVersion) {
+                        dirtyActiveWorkoutIds.remove(latest.id)
+                        unsyncedLocalWorkoutIds.remove(latest.id)
+                    }
+                } catch (_: Exception) {
+                    // Keep workoutId dirty so onResume() / Minimize does not overwrite unsynced edits
+                }
             }
         }
     }
@@ -1084,6 +1198,8 @@ class NeverPaidRepositoryImpl(
         activeWorkoutSyncJob?.cancel()
         pendingLocalWorkoutId = null
         val current = activeWorkoutFlow.value ?: return null
+        unsyncedLocalWorkoutIds.remove(current.id)
+        dirtyActiveWorkoutIds.remove(current.id)
         val nowMs = PlatformBridge.currentTimeMillis()
         val startMs = if (current.startTimeEpochMs > 0) current.startTimeEpochMs else (nowMs - 1800_000L)
         val durationSec = ((nowMs - startMs) / 1000L).coerceAtLeast(60L)
@@ -1166,6 +1282,10 @@ class NeverPaidRepositoryImpl(
         activeWorkoutSyncJob?.cancel()
         pendingLocalWorkoutId = null
         val current = activeWorkoutFlow.value
+        if (current != null) {
+            unsyncedLocalWorkoutIds.remove(current.id)
+            dirtyActiveWorkoutIds.remove(current.id)
+        }
         activeWorkoutFlow.value = null
         isActiveWorkoutSheetOpenFlow.value = false
         DudaLocalStorage.setActiveWorkoutDraft(null)
@@ -1241,7 +1361,7 @@ class NeverPaidRepositoryImpl(
 
     override suspend fun refreshWorkoutHistory(): List<Workout> {
         val client = apiClient ?: return workoutHistoryFlow.value
-        val remoteRaw = client.getWorkouts(limit = 50)
+        val remoteRaw = client.getWorkouts(limit = 100)
         val normalizedRemote = remoteRaw
             .map { normalizeHistoryWorkout(it) }
             .filter { it.isFinished }
@@ -2921,6 +3041,8 @@ class NeverPaidRepositoryImpl(
             val updated = mealLogsFlow.value.filter { mealDate(it) != date && it.id !in receivedIds } + datedMeals
             mealLogsFlow.value = updated
             DudaLocalStorage.setMealLogs(updated)
+            DudaLocalStorage.setCachedWater(date, remote.waterMl)
+            waterFlowsMap.getOrPut(date) { MutableStateFlow(remote.waterMl) }.value = remote.waterMl
             remote.copy(
                 meals = datedMeals,
                 targetCalories = prefs.calorieTarget.takeIf { it > 0 } ?: user?.targetCalories ?: remote.targetCalories,
@@ -3066,6 +3188,21 @@ class NeverPaidRepositoryImpl(
         DudaLocalStorage.setCachedWater(date, updated)
         val flow = waterFlowsMap.getOrPut(date) { MutableStateFlow(updated) }
         flow.value = updated
+
+        val client = apiClient
+        if (client != null && !isGuestUser()) {
+            try {
+                val saved = client.saveWater(
+                    date = date,
+                    waterMl = updated,
+                    goalMl = preferencesFlow.value.waterGoalMl
+                )
+                DudaLocalStorage.setCachedWater(date, saved.waterMl)
+                flow.value = saved.waterMl
+            } catch (_: Exception) {
+                // Keep optimistic local water value when offline
+            }
+        }
     }
 
     // ========================================================================

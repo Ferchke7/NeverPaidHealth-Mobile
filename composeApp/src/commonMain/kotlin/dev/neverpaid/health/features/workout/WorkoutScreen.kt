@@ -703,9 +703,22 @@ fun WorkoutScreen(
                     key = { idx, ex -> "${ex.id}_$idx" },
                     contentType = { _, _ -> "exercise_card" }
                 ) { _, exercise ->
-                    val prevNoteFromApi = state.previousNotesMap[exercise.exerciseId]?.note
-                        ?: state.previousNotesMap[exercise.exerciseName]?.note
-                        ?: state.previousNotesMap[exercise.exerciseName.lowercase()]?.note
+                    val prevNoteFromApi = remember(state.previousNotesMap, exercise.exerciseId, exercise.exerciseName) {
+                        val canon = SetHistoryCalculator.canonicalExerciseKey(exercise.exerciseName)
+                        val clean = SetHistoryCalculator.cleanStringAlphanumeric(exercise.exerciseName)
+                        val norm = SetHistoryCalculator.normalizeExerciseName(exercise.exerciseName)
+                        state.previousNotesMap[exercise.exerciseId]?.note
+                            ?: state.previousNotesMap[exercise.exerciseName]?.note
+                            ?: state.previousNotesMap[exercise.exerciseName.lowercase()]?.note
+                            ?: clean.takeIf { it.isNotEmpty() }?.let { state.previousNotesMap[it]?.note }
+                            ?: norm.takeIf { it.isNotEmpty() }?.let { state.previousNotesMap[it]?.note }
+                            ?: canon.takeIf { it.isNotEmpty() }?.let { state.previousNotesMap[it]?.note }
+                            ?: canon.takeIf { it.isNotEmpty() }?.let { key ->
+                                state.previousNotesMap.entries.firstOrNull { (k, v) ->
+                                    v.note.isNotBlank() && SetHistoryCalculator.canonicalExerciseKey(k) == key
+                                }?.value?.note
+                            }
+                    }
                     val prevNoteFromHistory = remember(state.workoutHistory, exercise.exerciseId, exercise.exerciseName) {
                         state.workoutHistory.firstNotNullOfOrNull { w ->
                             w.exercises.find {
@@ -816,6 +829,17 @@ private fun WorkoutExerciseCard(
         SetHistoryCalculator.getAllTimePR(exerciseHistory)
     }
     val prRecord = prData.bestRecord
+    val latestHistorySets = remember(exerciseHistory) {
+        SetHistoryCalculator.latestWorkoutSets(exerciseHistory)
+    }
+    val resolvePrevValues: (WorkoutSet, Int) -> Pair<Double?, Int?> = { s, idx ->
+        if (s.previousWeightKg != null && s.previousReps != null) {
+            s.previousWeightKg to s.previousReps
+        } else {
+            val fallback = SetHistoryCalculator.findPreviousRecordForSet(latestHistorySets, s.setNumber, idx)
+            (s.previousWeightKg ?: fallback?.weightKg) to (s.previousReps ?: fallback?.reps)
+        }
+    }
 
     var selectedSetId by remember(exercise.id, exercise.sets.size) {
         mutableStateOf(
@@ -926,18 +950,24 @@ private fun WorkoutExerciseCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val activeSetIndex = exercise.sets.indexOfFirst { it.id == activeSet?.id }.coerceAtLeast(0)
+            val (activePrevWeightKg, activePrevReps) = if (activeSet != null) {
+                resolvePrevValues(activeSet, activeSetIndex)
+            } else {
+                null to null
+            }
             if (activeSet != null &&
                 !activeSet.isCompleted &&
                 activeSet.weightKg == 0.0 &&
-                activeSet.previousWeightKg != null &&
-                activeSet.previousReps != null &&
-                (activeSet.previousWeightKg > 0.0 || isBodyweight)
+                activePrevWeightKg != null &&
+                activePrevReps != null &&
+                (activePrevWeightKg > 0.0 || isBodyweight)
             ) {
-                val prevWDisp = if (isKgUnit) activeSet.previousWeightKg else StrengthCalculator.kgToLbs(activeSet.previousWeightKg)
-                val chipLabel = if (activeSet.previousWeightKg > 0.0) {
-                    "${strings.workoutTakePrevPrefix} ${formatCleanWeight(prevWDisp)} × ${activeSet.previousReps}"
+                val prevWDisp = if (isKgUnit) activePrevWeightKg else StrengthCalculator.kgToLbs(activePrevWeightKg)
+                val chipLabel = if (activePrevWeightKg > 0.0) {
+                    "${strings.workoutTakePrevPrefix} ${formatCleanWeight(prevWDisp)} × $activePrevReps"
                 } else {
-                    "${strings.workoutTakePrevPrefix} BW × ${activeSet.previousReps}"
+                    "${strings.workoutTakePrevPrefix} BW × $activePrevReps"
                 }
                 WorkoutUtilityChip(
                     text = chipLabel,
@@ -1211,9 +1241,12 @@ private fun WorkoutExerciseCard(
                 }
             }
 
-            exercise.sets.forEach { set ->
+            exercise.sets.forEachIndexed { idx, set ->
+                val (fallbackPrevWeightKg, fallbackPrevReps) = resolvePrevValues(set, idx)
                 WorkoutSetRow(
                     set = set,
+                    fallbackPrevWeightKg = fallbackPrevWeightKg,
+                    fallbackPrevReps = fallbackPrevReps,
                     isSelected = set.id == activeSet?.id,
                     isKgUnit = isKgUnit,
                     isDurationOnly = isDurationOnly,
@@ -1236,10 +1269,10 @@ private fun WorkoutExerciseCard(
                     onToggleComplete = {
                         selectedSetId = set.id
                         if (!set.isCompleted) {
-                            val effectiveW = if (!isDurationOnly && !isBodyweight && set.weightKg == 0.0 && (set.previousWeightKg ?: 0.0) > 0.0) {
-                                set.previousWeightKg!!
+                            val effectiveW = if (!isDurationOnly && !isBodyweight && set.weightKg == 0.0 && (fallbackPrevWeightKg ?: 0.0) > 0.0) {
+                                fallbackPrevWeightKg!!
                             } else set.weightKg
-                            val effectiveR = if (set.reps == 0 && (set.previousReps ?: 0) > 0) set.previousReps!! else set.reps
+                            val effectiveR = if (set.reps == 0 && (fallbackPrevReps ?: 0) > 0) fallbackPrevReps!! else set.reps
                             val isNewPr = !isDurationOnly && !isCardio && prRecord != null &&
                                 effectiveW > 0 &&
                                 effectiveR > 0 &&
@@ -1376,6 +1409,8 @@ private fun WorkoutExerciseCard(
 @Composable
 private fun WorkoutSetRow(
     set: WorkoutSet,
+    fallbackPrevWeightKg: Double? = set.previousWeightKg,
+    fallbackPrevReps: Int? = set.previousReps,
     isSelected: Boolean,
     isKgUnit: Boolean,
     isDurationOnly: Boolean = false,
@@ -1417,9 +1452,11 @@ private fun WorkoutSetRow(
         }
     }
 
-    val hasPrev = set.previousWeightKg != null && set.previousReps != null
-    val prevDisplayedW = if (set.previousWeightKg != null) {
-        if (isCardio || isKgUnit) set.previousWeightKg else StrengthCalculator.kgToLbs(set.previousWeightKg)
+    val effectivePrevWeightKg = set.previousWeightKg ?: fallbackPrevWeightKg
+    val effectivePrevReps = set.previousReps ?: fallbackPrevReps
+    val hasPrev = effectivePrevWeightKg != null && effectivePrevReps != null
+    val prevDisplayedW = if (effectivePrevWeightKg != null) {
+        if (isCardio || isKgUnit) effectivePrevWeightKg else StrengthCalculator.kgToLbs(effectivePrevWeightKg)
     } else 0.0
 
     val rowBackground = when {
@@ -1476,9 +1513,9 @@ private fun WorkoutSetRow(
         ) {
             val prevLabel = when {
                 !hasPrev -> "—"
-                isDurationOnly -> "${set.previousReps}s"
-                isBodyweight && prevDisplayedW <= 0.0 -> "BW×${set.previousReps}"
-                else -> "${formatCleanWeight(prevDisplayedW)}×${set.previousReps}"
+                isDurationOnly -> "${effectivePrevReps}s"
+                isBodyweight && prevDisplayedW <= 0.0 -> "BW×${effectivePrevReps}"
+                else -> "${formatCleanWeight(prevDisplayedW)}×${effectivePrevReps}"
             }
             Text(
                 text = prevLabel,

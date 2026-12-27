@@ -27,6 +27,13 @@ data class UserProfileDto(
     @SerialName("target_weight_kg") val targetWeightKg: Double? = null,
     @SerialName("gender") val gender: String = "male",
     @SerialName("diet_goal") val dietGoal: String = "maintain",
+    @SerialName("age") val age: Int? = null,
+    @SerialName("water_goal_ml") val waterGoalMl: Int? = null,
+    @SerialName("bar_weight_kg") val barWeightKg: Double? = null,
+    @SerialName("calorie_target") val calorieTarget: Int? = null,
+    @SerialName("protein_target_g") val proteinTargetG: Double? = null,
+    @SerialName("carbs_target_g") val carbsTargetG: Double? = null,
+    @SerialName("fat_target_g") val fatTargetG: Double? = null,
     @SerialName("target_calories") val targetCalories: Int = 2500,
     @SerialName("target_protein_g") val targetProteinG: Int = 170,
     @SerialName("target_carbs_g") val targetCarbsG: Int = 280,
@@ -373,9 +380,13 @@ data class PreviousSetData(
 @Serializable
 data class PreviousExerciseNote(
     @SerialName("note") val note: String = "",
+    @SerialName("workout_id") val workoutId: String = "",
     @SerialName("workout_name") val workoutName: String = "",
+    @SerialName("started_at") val startedAt: String = "",
     @SerialName("date") val date: String = ""
-)
+) {
+    val effectiveDate: String get() = startedAt.ifBlank { date }
+}
 
 @Serializable
 data class PreviousPerformanceResponseDto(
@@ -417,7 +428,7 @@ data class TrainingProgram(
     @SerialName("user_id") val userId: String? = null,
     @SerialName("author_id") val authorId: String? = null,
     @SerialName("author_name") val authorName: String = "Атлет",
-    @SerialName("author_avatar") val authorAvatar: String? = null,
+    @SerialName("author_avatar_url") val authorAvatar: String? = null,
     @SerialName("name") val name: String,
     @SerialName("description") val description: String = "",
     @SerialName("split_type") val splitType: String = "ppl",
@@ -519,7 +530,7 @@ data class UserProgram(
     @SerialName("id") val id: String,
     @SerialName("user_id") val userId: String = "",
     @SerialName("program_id") val programId: String,
-    @SerialName("program_name") val programName: String = "",
+    @SerialName("custom_name") val programName: String = "",
     @SerialName("is_active") val isActive: Boolean = false,
     @SerialName("current_day_index") val currentDayIndex: Int = 0,
     @SerialName("installed_at") val installedAt: String? = null
@@ -959,7 +970,24 @@ data class DailyNutritionSummaryDto(
     @SerialName("target_protein_g") val targetProteinG: Double = 170.0,
     @SerialName("target_carbs_g") val targetCarbsG: Double = 280.0,
     @SerialName("target_fat_g") val targetFatG: Double = 70.0,
+    @SerialName("water_ml") val waterMl: Int = 0,
+    @SerialName("water_goal_ml") val waterGoalMl: Int = 2500,
     @SerialName("meals") val meals: List<MealLog> = emptyList()
+)
+
+@Serializable
+data class WaterLogDto(
+    @SerialName("date") val date: String = "",
+    @SerialName("water_ml") val waterMl: Int = 0,
+    @SerialName("goal_ml") val goalMl: Int = 2500,
+    @SerialName("updated_at") val updatedAt: String = ""
+)
+
+@Serializable
+data class SaveWaterRequestDto(
+    @SerialName("date") val date: String,
+    @SerialName("water_ml") val waterMl: Int,
+    @SerialName("goal_ml") val goalMl: Int = 2500
 )
 
 @Serializable

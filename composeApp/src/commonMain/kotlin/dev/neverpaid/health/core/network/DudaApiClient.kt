@@ -19,6 +19,7 @@ import dev.neverpaid.health.domain.model.CommentUpvoteResponseDto
 import dev.neverpaid.health.domain.model.CreateFeedbackRequestDto
 import dev.neverpaid.health.domain.model.DailyNutritionSummaryDto
 import dev.neverpaid.health.domain.model.DailyScheduleResponseDto
+import dev.neverpaid.health.domain.model.DayProgressStats
 import dev.neverpaid.health.domain.model.EstimateTextFoodRequestDto
 import dev.neverpaid.health.domain.model.Exercise
 import dev.neverpaid.health.domain.model.ExerciseHistoryResponseDto
@@ -43,6 +44,7 @@ import dev.neverpaid.health.domain.model.SaveMealRequestDto
 import dev.neverpaid.health.domain.model.SaveProgramRequestDto
 import dev.neverpaid.health.domain.model.SaveRoutineRequestDto
 import dev.neverpaid.health.domain.model.SaveTodoRequestDto
+import dev.neverpaid.health.domain.model.SaveWaterRequestDto
 import dev.neverpaid.health.domain.model.SetActiveProgramRequestDto
 import dev.neverpaid.health.domain.model.StartWorkoutRequestDto
 import dev.neverpaid.health.domain.model.TodoTask
@@ -52,6 +54,7 @@ import dev.neverpaid.health.domain.model.UpdateUnitPreferenceRequestDto
 import dev.neverpaid.health.domain.model.UpdateWorkoutRequestDto
 import dev.neverpaid.health.domain.model.UserProfileDto
 import dev.neverpaid.health.domain.model.UserProgram
+import dev.neverpaid.health.domain.model.WaterLogDto
 import dev.neverpaid.health.domain.model.Workout
 import dev.neverpaid.health.domain.model.WorkoutsListResponseDto
 import io.ktor.client.HttpClient
@@ -74,6 +77,153 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.math.roundToInt
+
+@Serializable
+private data class RemoteTodoDto(
+    @SerialName("id") val id: String,
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("title") val title: String = "",
+    @SerialName("description") val description: String = "",
+    @SerialName("category") val category: String = "work",
+    @SerialName("priority") val priority: String = "medium",
+    @SerialName("event_type") val eventType: String = "task",
+    @SerialName("start_date") val startDate: String = "",
+    @SerialName("end_date") val endDate: String = "",
+    @SerialName("start_time") val startTime: String? = null,
+    @SerialName("end_time") val endTime: String? = null,
+    @SerialName("target_duration_minutes") val targetDurationMinutes: Int = 30,
+    @SerialName("total_spent_minutes") val totalSpentMinutes: Int = 0,
+    @SerialName("status") val status: String = "pending",
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
+private data class RemoteSaveTodoRequestDto(
+    @SerialName("title") val title: String,
+    @SerialName("description") val description: String = "",
+    @SerialName("category") val category: String = "work",
+    @SerialName("priority") val priority: String = "medium",
+    @SerialName("event_type") val eventType: String = "task",
+    @SerialName("start_date") val startDate: String = "",
+    @SerialName("end_date") val endDate: String = "",
+    @SerialName("start_time") val startTime: String? = null,
+    @SerialName("end_time") val endTime: String? = null,
+    @SerialName("target_duration_minutes") val targetDurationMinutes: Int = 30
+)
+
+@Serializable
+private data class RemoteDayProgressDto(
+    @SerialName("todo_id") val todoId: String = "",
+    @SerialName("day") val day: String = "",
+    @SerialName("status") val status: String = "pending",
+    @SerialName("spent_minutes") val spentMinutes: Int = 0
+)
+
+@Serializable
+private data class RemoteDailyScheduleDto(
+    @SerialName("date") val date: String = "",
+    @SerialName("total_tasks") val totalTasks: Int = 0,
+    @SerialName("completed_tasks") val completedTasks: Int = 0,
+    @SerialName("total_planned_minutes") val totalPlannedMinutes: Int = 0,
+    @SerialName("total_spent_minutes") val totalSpentMinutes: Int = 0,
+    @SerialName("todos") val todos: List<RemoteTodoDto> = emptyList(),
+    @SerialName("recent_logs") val recentLogs: List<ActivityLogItem> = emptyList(),
+    @SerialName("day_progress") val dayProgress: List<RemoteDayProgressDto> = emptyList()
+)
+
+private fun normalizeRemoteProfile(remote: UserProfileDto, cached: UserProfileDto?): UserProfileDto {
+    return remote.copy(
+        heightCm = remote.heightCm ?: cached?.heightCm,
+        weightKg = remote.weightKg ?: cached?.weightKg,
+        targetWeightKg = remote.targetWeightKg ?: cached?.targetWeightKg,
+        age = remote.age ?: cached?.age,
+        waterGoalMl = remote.waterGoalMl ?: cached?.waterGoalMl,
+        barWeightKg = remote.barWeightKg ?: cached?.barWeightKg,
+        gender = remote.gender.ifBlank { cached?.gender ?: "male" },
+        dietGoal = cached?.dietGoal ?: remote.dietGoal,
+        targetCalories = remote.calorieTarget ?: cached?.targetCalories ?: remote.targetCalories,
+        targetProteinG = remote.proteinTargetG?.roundToInt() ?: cached?.targetProteinG ?: remote.targetProteinG,
+        targetCarbsG = remote.carbsTargetG?.roundToInt() ?: cached?.targetCarbsG ?: remote.targetCarbsG,
+        targetFatG = remote.fatTargetG?.roundToInt() ?: cached?.targetFatG ?: remote.targetFatG
+    )
+}
+
+private fun RemoteTodoDto.toDomain(
+    queryDate: String = "",
+    dayProgress: List<RemoteDayProgressDto> = emptyList()
+): TodoTask {
+    val recurring = eventType.equals("habit", ignoreCase = true)
+    val completedDates = buildSet {
+        dayProgress.forEach { dp ->
+            if (dp.todoId == id && dp.status == "completed" && dp.day.isNotBlank()) {
+                add(dp.day)
+            }
+        }
+        if (status == "completed" && queryDate.isNotBlank()) {
+            add(queryDate)
+        }
+    }.toList()
+    return TodoTask(
+        id = id,
+        userId = userId,
+        title = title,
+        description = description,
+        category = category,
+        priority = priority,
+        status = status,
+        scheduledDate = startDate.ifBlank { queryDate },
+        startTime = startTime,
+        endTime = endTime,
+        durationMinutes = targetDurationMinutes.coerceAtLeast(1),
+        spentMinutes = totalSpentMinutes,
+        isRecurring = recurring,
+        recurrencePattern = if (recurring) "daily" else "none",
+        completedAt = completedAt,
+        createdAt = createdAt,
+        completedDates = completedDates
+    )
+}
+
+private fun SaveTodoRequestDto.toRemote(): RemoteSaveTodoRequestDto {
+    val effectiveDate = scheduledDate
+    return RemoteSaveTodoRequestDto(
+        title = title,
+        description = description,
+        category = category,
+        priority = priority,
+        eventType = if (isRecurring || recurrencePattern == "daily") "habit" else "task",
+        startDate = effectiveDate,
+        endDate = effectiveDate,
+        startTime = startTime,
+        endTime = endTime,
+        targetDurationMinutes = durationMinutes
+    )
+}
+
+private fun RemoteDailyScheduleDto.toDomain(): DailyScheduleResponseDto {
+    val grouped = dayProgress.groupBy { it.day }
+    val progressMap = grouped.mapValues { (day, entries) ->
+        val done = entries.count { it.status == "completed" }
+        val total = if (day == date) maxOf(entries.size, totalTasks) else entries.size
+        DayProgressStats(
+            totalTasks = total,
+            completedTasks = done,
+            completionPercent = if (total > 0) (done * 100) / total else 0
+        )
+    }
+    return DailyScheduleResponseDto(
+        date = date,
+        totalTasks = totalTasks,
+        completedTasks = completedTasks,
+        totalPlannedMinutes = totalPlannedMinutes,
+        totalSpentMinutes = totalSpentMinutes,
+        todos = todos.map { it.toDomain(queryDate = date, dayProgress = dayProgress) },
+        recentLogs = recentLogs,
+        dayProgress = progressMap
+    )
+}
 
 @Serializable
 internal data class ProblemDetailsDto(
@@ -162,9 +312,10 @@ class DudaApiClient(
             setBody(GoogleAuthRequestDto(idToken = idToken))
         }
         val authResult = handleResponse<AuthResponseDto>(response)
+        val normalizedUser = normalizeRemoteProfile(authResult.user, DudaLocalStorage.getUserProfile())
         DudaLocalStorage.setAccessToken(authResult.accessToken)
-        DudaLocalStorage.setUserProfile(authResult.user)
-        return authResult
+        DudaLocalStorage.setUserProfile(normalizedUser)
+        return authResult.copy(user = normalizedUser)
     }
 
     suspend fun getMe(): UserProfileDto {
@@ -174,21 +325,7 @@ class DudaApiClient(
         }
         val remoteProfile = handleResponse<UserProfileDto>(response)
         val cached = DudaLocalStorage.getUserProfile()
-        val merged = if (cached != null) {
-            remoteProfile.copy(
-                heightCm = cached.heightCm ?: remoteProfile.heightCm,
-                weightKg = cached.weightKg ?: remoteProfile.weightKg,
-                targetWeightKg = cached.targetWeightKg ?: remoteProfile.targetWeightKg,
-                gender = cached.gender,
-                dietGoal = cached.dietGoal,
-                targetCalories = cached.targetCalories,
-                targetProteinG = cached.targetProteinG,
-                targetCarbsG = cached.targetCarbsG,
-                targetFatG = cached.targetFatG
-            )
-        } else {
-            remoteProfile
-        }
+        val merged = normalizeRemoteProfile(remoteProfile, cached)
         DudaLocalStorage.setUserProfile(merged)
         return merged
     }
@@ -214,7 +351,7 @@ class DudaApiClient(
             token()?.let { header("Authorization", "Bearer $it") }
             setBody(request)
         }
-        val updated = handleResponse<UserProfileDto>(response)
+        val updated = normalizeRemoteProfile(handleResponse<UserProfileDto>(response), DudaLocalStorage.getUserProfile())
         DudaLocalStorage.setUserProfile(updated)
         return updated
     }
@@ -659,7 +796,7 @@ class DudaApiClient(
             token()?.let { header("Authorization", "Bearer $it") }
             parameter("date", date)
         }
-        return handleResponse(response)
+        return handleResponse<RemoteDailyScheduleDto>(response).toDomain()
     }
 
     suspend fun createTodo(request: SaveTodoRequestDto): TodoTask {
@@ -667,9 +804,9 @@ class DudaApiClient(
             contentType(ContentType.Application.Json)
             header("Accept-Language", language())
             token()?.let { header("Authorization", "Bearer $it") }
-            setBody(request)
+            setBody(request.toRemote())
         }
-        return handleResponse(response)
+        return handleResponse<RemoteTodoDto>(response).toDomain(queryDate = request.scheduledDate)
     }
 
     suspend fun updateTodo(todoId: String, request: SaveTodoRequestDto): TodoTask {
@@ -677,9 +814,9 @@ class DudaApiClient(
             contentType(ContentType.Application.Json)
             header("Accept-Language", language())
             token()?.let { header("Authorization", "Bearer $it") }
-            setBody(request)
+            setBody(request.toRemote())
         }
-        return handleResponse(response)
+        return handleResponse<RemoteTodoDto>(response).toDomain(queryDate = request.scheduledDate)
     }
 
     suspend fun toggleTodo(todoId: String, date: String): TodoTask {
@@ -688,7 +825,7 @@ class DudaApiClient(
             token()?.let { header("Authorization", "Bearer $it") }
             parameter("date", date)
         }
-        return handleResponse(response)
+        return handleResponse<RemoteTodoDto>(response).toDomain(queryDate = date)
     }
 
     suspend fun deleteTodo(todoId: String) {
@@ -808,6 +945,27 @@ class DudaApiClient(
             token()?.let { header("Authorization", "Bearer $it") }
         }
         handleResponse<Unit>(response)
+    }
+
+    suspend fun getWater(date: String): WaterLogDto {
+        val response = client.get("${baseUrl()}/nutrition/water") {
+            if (date.isNotBlank()) parameter("date", date)
+            parameter("timezone", kotlinx.datetime.TimeZone.currentSystemDefault().id)
+            header("Accept-Language", language())
+            token()?.let { header("Authorization", "Bearer $it") }
+        }
+        return handleResponse(response)
+    }
+
+    suspend fun saveWater(date: String, waterMl: Int, goalMl: Int): WaterLogDto {
+        val response = client.put("${baseUrl()}/nutrition/water") {
+            contentType(ContentType.Application.Json)
+            parameter("timezone", kotlinx.datetime.TimeZone.currentSystemDefault().id)
+            header("Accept-Language", language())
+            token()?.let { header("Authorization", "Bearer $it") }
+            setBody(SaveWaterRequestDto(date = date, waterMl = waterMl, goalMl = goalMl))
+        }
+        return handleResponse(response)
     }
 
     // ========================================================================

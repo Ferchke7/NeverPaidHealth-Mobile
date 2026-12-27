@@ -1,8 +1,14 @@
 package dev.neverpaid.health.data.repository
 
+import dev.neverpaid.health.core.math.SetHistoryCalculator
 import dev.neverpaid.health.core.storage.DudaLocalStorage
+import dev.neverpaid.health.domain.model.UserProfileDto
+import dev.neverpaid.health.domain.model.Workout
+import dev.neverpaid.health.domain.model.WorkoutExercise
+import dev.neverpaid.health.domain.model.WorkoutSet
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -146,5 +152,138 @@ class NeverPaidRepositoryTest {
         freshRepo.stopFocusAlarm()
         freshRepo.discardFocusTimer()
         DudaLocalStorage.setFocusAlarmPreset("radar")
+    }
+
+    @Test
+    fun normalizeRemoteActiveWorkoutPreservesMetadataInstanceIdsNotesAndPreviousSets() = runTest {
+        val realRepo = NeverPaidRepositoryImpl(apiClient = null)
+        val existing = Workout(
+            id = "w-active-1",
+            routineId = "r-1",
+            programId = "p-1",
+            programDayNumber = 2,
+            name = "Pull 2",
+            notes = "Focus on scapular retraction",
+            status = "in_progress",
+            startedAt = "2026-12-27T02:00:00Z",
+            startTimeEpochMs = 1_798_336_800_000L,
+            exercises = listOf(
+                WorkoutExercise(
+                    instanceId = "inst-face-pull",
+                    exerciseId = "20000000-0000-0000-0000-000000000009",
+                    exerciseName = "Cable Rope Face Pull",
+                    measurementType = "weight_reps",
+                    primaryMuscleGroup = "shoulders",
+                    equipment = "cable",
+                    orderIndex = 0,
+                    notes = "Rope to forehead",
+                    sets = listOf(
+                        WorkoutSet(
+                            id = "set-1",
+                            setNumber = 1,
+                            weightKg = 30.0,
+                            reps = 15,
+                            previousWeightKg = 35.0,
+                            previousReps = 15,
+                            isCompleted = true
+                        )
+                    )
+                )
+            )
+        )
+        val remoteWithoutClientFields = Workout(
+            id = "w-active-1",
+            routineId = null,
+            programId = null,
+            programDayNumber = null,
+            name = "Pull 2",
+            notes = "",
+            status = "in_progress",
+            startedAt = "2026-12-27T02:00:00Z",
+            startTimeEpochMs = 0L,
+            exercises = listOf(
+                WorkoutExercise(
+                    instanceId = "",
+                    exerciseId = "20000000-0000-0000-0000-000000000009",
+                    exerciseName = "Cable Rope Face Pull",
+                    measurementType = "weight_reps",
+                    primaryMuscleGroup = "",
+                    equipment = "",
+                    orderIndex = 0,
+                    notes = "",
+                    sets = listOf(
+                        WorkoutSet(
+                            id = "set-1",
+                            setNumber = 1,
+                            weightKg = 30.0,
+                            reps = 15,
+                            previousWeightKg = null,
+                            previousReps = null,
+                            isCompleted = true
+                        )
+                    )
+                )
+            )
+        )
+
+        val merged = realRepo.normalizeRemoteActiveWorkout(remoteWithoutClientFields, existing)
+        assertEquals("r-1", merged.routineId)
+        assertEquals("p-1", merged.programId)
+        assertEquals(2, merged.programDayNumber)
+        assertEquals("Focus on scapular retraction", merged.notes)
+
+        val ex = merged.exercises.single()
+        assertEquals("inst-face-pull", ex.instanceId)
+        assertEquals("shoulders", ex.primaryMuscleGroup)
+        assertEquals("cable", ex.equipment)
+        assertEquals("Rope to forehead", ex.notes)
+
+        val s = ex.sets.single()
+        assertEquals(35.0, s.previousWeightKg)
+        assertEquals(15, s.previousReps)
+    }
+
+    @Test
+    fun canonicalExerciseAliasesMatchSeedMismatchesAndRussianNames() {
+        assertEquals(
+            SetHistoryCalculator.canonicalExerciseKey("Cable Rope Face Pull"),
+            SetHistoryCalculator.canonicalExerciseKey("Face Pull")
+        )
+        assertEquals(
+            SetHistoryCalculator.canonicalExerciseKey("Machine Reverse Lat Pulldown"),
+            SetHistoryCalculator.canonicalExerciseKey("Reverse Lat Pulldown (Neutral)")
+        )
+        assertEquals(
+            SetHistoryCalculator.canonicalExerciseKey("Становая тяга"),
+            SetHistoryCalculator.canonicalExerciseKey("Barbell Deadlift")
+        )
+    }
+
+    @Test
+    fun userProfileDtoDecodesBackendTargetFields() {
+        val json = Json { ignoreUnknownKeys = true }
+        val decoded = json.decodeFromString<UserProfileDto>(
+            """
+            {
+              "id": "u-1",
+              "email": "test@duda.uz",
+              "display_name": "Fer",
+              "age": 26,
+              "calorie_target": 2800,
+              "protein_target_g": 185.5,
+              "carbs_target_g": 310.0,
+              "fat_target_g": 80.0,
+              "water_goal_ml": 3200,
+              "bar_weight_kg": 15.0
+            }
+            """.trimIndent()
+        )
+        assertEquals(26, decoded.age)
+        assertEquals(2800, decoded.calorieTarget)
+        assertEquals(185.5, decoded.proteinTargetG)
+        assertEquals(310.0, decoded.carbsTargetG)
+        assertEquals(80.0, decoded.fatTargetG)
+        assertEquals(3200, decoded.waterGoalMl)
+        assertEquals(15.0, decoded.barWeightKg)
     }
 }

@@ -33,14 +33,17 @@ object SetHistoryCalculator {
             listOf("inclinebarbellbenchpress", "inclinebenchpress", "жимштангинанаклонной"),
             listOf("dumbbellbenchpress", "flatdumbbellbenchpress", "жимгантелейлёжа", "жимгантелейлежа"),
             listOf("inclinedumbbellpress", "inclinedumbbellbenchpress", "жимгантелейнанаклонной"),
-            listOf("barbelldeadlift", "deadlift", "становая", "становаятага", "становаяятяга"),
+            listOf("barbelldeadlift", "deadlift", "становая", "становаятяга", "становаятага", "становаяятяга"),
             listOf("romaniandeadlift", "barbellromaniandeadlift", "румынскаятяга"),
             listOf("barbellsquat", "squat", "backsquat", "приседаниясоштангой", "присед"),
             listOf("pullup", "weightedpullup", "pullups", "подтягивания"),
             listOf("dip", "dips", "weighteddip", "отжиманиянабрусьях", "брусья"),
             listOf("overheadpress", "barbellmilitarypress", "militarypress", "barbelloverheadpress", "армейскийжим"),
             listOf("cablelatpulldown", "latpulldown", "тягаверхнегоблока"),
+            listOf("reverselatpulldown", "machinereverselatpulldown"),
             listOf("cableseatedrow", "seatedcablerow", "seatedrow", "тягагоризонтальногоблока"),
+            listOf("facepull", "cableropefacepull", "тягиканатаклицу"),
+            listOf("reversefly", "machinereversefly", "reardeltfly"),
             listOf("barbellbentoverrow", "barbellrow", "bentoverrow", "тягаштангивнаклоне"),
             listOf("dumbbelllateralraise", "lateralraise", "cableonearmlateralraise", "махивстороны"),
             listOf("barbellbicepcurl", "bicepcurl", "ezbarcurl", "подъемнабицепс"),
@@ -66,6 +69,14 @@ object SetHistoryCalculator {
             .trim()
     }
 
+    fun cleanStringAlphanumeric(name: String?): String {
+        if (name == null) return ""
+        return name
+            .lowercase()
+            .replace(Regex("""[^a-z0-9а-яё]""", RegexOption.IGNORE_CASE), "")
+            .trim()
+    }
+
     /**
      * Canonical exercise key so records & PRs persist seamlessly when switching programs.
      */
@@ -73,6 +84,27 @@ object SetHistoryCalculator {
         val norm = normalizeExerciseName(name)
         if (norm.isEmpty()) return ""
         return aliasMap[norm] ?: norm
+    }
+
+    /**
+     * Returns completed sets from the most recent finished workout matching this exercise.
+     */
+    fun latestWorkoutSets(allRecords: List<HistoricalSetRecord>): List<HistoricalSetRecord> {
+        if (allRecords.isEmpty()) return emptyList()
+        val sortedByDate = allRecords.sortedByDescending { it.dateEpochMs }
+        val latestWorkoutId = sortedByDate.firstOrNull()?.workoutId ?: return emptyList()
+        return sortedByDate.filter { it.workoutId == latestWorkoutId }.sortedBy { it.setNumber }
+    }
+
+    fun findPreviousRecordForSet(
+        latestSets: List<HistoricalSetRecord>,
+        setNumber: Int,
+        setIndex: Int
+    ): HistoricalSetRecord? {
+        if (latestSets.isEmpty()) return null
+        return latestSets.find { it.setNumber == setNumber }
+            ?: latestSets.getOrNull(setIndex)
+            ?: latestSets.lastOrNull()
     }
 
     fun extractExerciseHistory(

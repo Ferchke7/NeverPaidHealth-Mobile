@@ -3,6 +3,7 @@ package dev.neverpaid.health.features.workout
 import androidx.lifecycle.viewModelScope
 import dev.neverpaid.health.core.audio.AthleteSoundManager
 import dev.neverpaid.health.core.i18n.getDudaStrings
+import dev.neverpaid.health.core.math.SetHistoryCalculator
 import dev.neverpaid.health.core.math.SimpleWorkoutMath
 import dev.neverpaid.health.core.mvi.BaseViewModel
 import dev.neverpaid.health.core.platform.LiveWorkoutWidgetState
@@ -247,9 +248,22 @@ class WorkoutViewModel(
         val currentWorkout = currentState.workout ?: return
         val updatedExercises = currentWorkout.exercises.map { ex ->
             if (matchesExerciseTarget(currentWorkout.exercises, ex, exerciseId)) {
-                ex.copy(sets = ex.sets.map { s ->
-                    if (s.id == setId && s.previousWeightKg != null && s.previousReps != null) {
-                        s.copy(weightKg = s.previousWeightKg, reps = s.previousReps)
+                val latestHistorySets = SetHistoryCalculator.latestWorkoutSets(
+                    SetHistoryCalculator.extractExerciseHistory(currentState.workoutHistory, ex.exerciseId, ex.exerciseName)
+                )
+                ex.copy(sets = ex.sets.mapIndexed { idx, s ->
+                    if (s.id == setId) {
+                        val fallback = SetHistoryCalculator.findPreviousRecordForSet(latestHistorySets, s.setNumber, idx)
+                        val prevW = s.previousWeightKg ?: fallback?.weightKg
+                        val prevR = s.previousReps ?: fallback?.reps
+                        if (prevW != null && prevR != null) {
+                            s.copy(
+                                weightKg = prevW,
+                                reps = prevR,
+                                previousWeightKg = prevW,
+                                previousReps = prevR
+                            )
+                        } else s
                     } else s
                 })
             } else ex
@@ -432,11 +446,19 @@ class WorkoutViewModel(
         updateState { copy(workout = updated, showExercisePicker = false, swappingExerciseId = null) }
         repository.updateActiveWorkout(updated)
 
-        // Fetch previous performance for this exercise from backend
+        // Fetch previous performance for this exercise from cache or local workout history
         launchGuarded(onError = { err -> sendError(err) }) {
             val prevMap = repository.getPreviousPerformance(listOf(exercise.id))
-            val prevSets = prevMap[exercise.id].orEmpty()
-            if (prevSets.isNotEmpty()) {
+            val canon = SetHistoryCalculator.canonicalExerciseKey(exercise.name)
+            val prevSets = prevMap[exercise.id].orEmpty().ifEmpty {
+                prevMap.entries.firstOrNull { (k, v) ->
+                    v.isNotEmpty() && canon.isNotEmpty() && SetHistoryCalculator.canonicalExerciseKey(k) == canon
+                }?.value.orEmpty()
+            }
+            val latestHistorySets = SetHistoryCalculator.latestWorkoutSets(
+                SetHistoryCalculator.extractExerciseHistory(currentState.workoutHistory, exercise.id, exercise.name)
+            )
+            if (prevSets.isNotEmpty() || latestHistorySets.isNotEmpty()) {
                 val latestWorkout = currentState.workout ?: return@launchGuarded
                 if (latestWorkout.id != currentWorkout.id) return@launchGuarded
                 val enriched = latestWorkout.copy(
@@ -444,11 +466,16 @@ class WorkoutViewModel(
                         if (ex.instanceId == newExercise.instanceId) {
                             ex.copy(
                                 sets = ex.sets.mapIndexed { idx, s ->
-                                    val prev = prevSets.find { it.setNumber == idx + 1 } ?: prevSets.lastOrNull()
-                                    if (prev != null) {
+                                    val prev = prevSets.find { it.setNumber == idx + 1 }
+                                        ?: prevSets.getOrNull(idx)
+                                        ?: prevSets.lastOrNull()
+                                    val histPrev = SetHistoryCalculator.findPreviousRecordForSet(latestHistorySets, s.setNumber, idx)
+                                    val resolvedW = prev?.weightKg ?: histPrev?.weightKg
+                                    val resolvedR = prev?.reps ?: histPrev?.reps
+                                    if (resolvedW != null && resolvedR != null) {
                                         s.copy(
-                                            previousWeightKg = prev.weightKg,
-                                            previousReps = prev.reps
+                                            previousWeightKg = resolvedW,
+                                            previousReps = resolvedR
                                         )
                                     } else s
                                 }
