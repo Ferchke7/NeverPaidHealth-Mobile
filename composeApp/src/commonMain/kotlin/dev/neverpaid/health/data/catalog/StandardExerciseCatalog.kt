@@ -226,6 +226,90 @@ object StandardExerciseCatalog {
             instructionsList = listOf(
                 "Растяжка и мобильность суставов после тренировки или в день восстановления."
             )
+        ),
+        Exercise(
+            id = "fb0ce834-66b4-5daf-a898-27f4e87a18da",
+            name = "Palms-Up Dumbbell Wrist Curl Over A Bench",
+            sourceId = "Palms-Up_Dumbbell_Wrist_Curl_Over_A_Bench",
+            primaryMuscleGroup = "forearms",
+            secondaryMuscleGroups = emptyList(),
+            equipment = "dumbbell",
+            measurementType = "weight_reps",
+            category = "strength",
+            instructionsList = listOf(
+                "Положите предплечья на скамью ладонями вверх так, чтобы кисти свисали за край.",
+                "Сгибайте кисти вверх под контролем и плавно опускайте вниз."
+            )
+        ),
+        Exercise(
+            id = "d5bcf54f-aff9-51e0-acc4-7896e3241fe8",
+            name = "Seated Palms-Down Barbell Wrist Curl",
+            sourceId = "Seated_Palms-Down_Barbell_Wrist_Curl",
+            primaryMuscleGroup = "forearms",
+            secondaryMuscleGroups = emptyList(),
+            equipment = "barbell",
+            measurementType = "weight_reps",
+            category = "strength",
+            instructionsList = listOf(
+                "Сядьте на скамью и положите предплечья на бёдра ладонями вниз.",
+                "Разгибайте запястья вверх со штангой, фиксируя предплечья неподвижно."
+            )
+        ),
+        Exercise(
+            id = "e403e433-8896-5490-aed3-c0f460152d8d",
+            name = "Cable Wrist Curl",
+            sourceId = "Cable_Wrist_Curl",
+            primaryMuscleGroup = "forearms",
+            secondaryMuscleGroups = emptyList(),
+            equipment = "cable",
+            measurementType = "weight_reps",
+            category = "strength",
+            instructionsList = listOf(
+                "Сядьте перед нижним блоком, положив предплечья на бёдра ладонями вверх.",
+                "Сгибайте кисти вверх, сохраняя постоянное натяжение троса."
+            )
+        ),
+        Exercise(
+            id = "468d251b-7ca7-5431-944b-15e5022bae04",
+            name = "Farmer's Walk",
+            sourceId = "Farmers_Walk",
+            primaryMuscleGroup = "forearms",
+            secondaryMuscleGroups = listOf("core", "glutes", "hamstrings", "back", "quads", "traps"),
+            equipment = "other",
+            measurementType = "weight_reps",
+            category = "strength",
+            instructionsList = listOf(
+                "Возьмите тяжёлые гантели или ручки фермера, выпрямите спину и опустите плечи.",
+                "Пройдите заданную дистанцию или время, удерживая жёсткий хват."
+            )
+        ),
+        Exercise(
+            id = "db8b7a27-aba8-5cfd-b69d-f1ea844ccda0",
+            name = "Wrist Roller",
+            sourceId = "Wrist_Roller",
+            primaryMuscleGroup = "forearms",
+            secondaryMuscleGroups = listOf("shoulders"),
+            equipment = "other",
+            measurementType = "weight_reps",
+            category = "strength",
+            instructionsList = listOf(
+                "Держите роллер на вытянутых вперёд руках параллельно полу.",
+                "Поочерёдно вращайте кистями, наматывая и плавно разматывая верёвку с весом."
+            )
+        ),
+        Exercise(
+            id = "8f91a4f1-7bbd-575f-9729-f89f5685d2ad",
+            name = "Plate Pinch",
+            sourceId = "Plate_Pinch",
+            primaryMuscleGroup = "forearms",
+            secondaryMuscleGroups = emptyList(),
+            equipment = "other",
+            measurementType = "weight_reps",
+            category = "strength",
+            instructionsList = listOf(
+                "Сожмите два блина гладкими сторонами наружу щипковым хватом.",
+                "Удерживайте вес у бедра, развивая силу пальцев и предплечий."
+            )
         )
     )
 

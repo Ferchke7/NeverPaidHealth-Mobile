@@ -146,6 +146,11 @@ fun ExercisesScreen(
             "en" -> "Arms"
             else -> "Руки"
         },
+        "forearms" to when (lang) {
+            "uz" -> "Bilak"
+            "en" -> "Forearms"
+            else -> "Предплечья"
+        },
         "core" to when (lang) {
             "uz" -> "Press"
             "en" -> "Core"
@@ -662,6 +667,7 @@ private fun CustomExerciseEditorBottomSheet(
         "legs" to when (lang) { "uz" -> "Oyoqlar"; "en" -> "Legs"; else -> "Ноги" },
         "shoulders" to when (lang) { "uz" -> "Yelkalar"; "en" -> "Shoulders"; else -> "Плечи" },
         "arms" to when (lang) { "uz" -> "Qo'llar"; "en" -> "Arms"; else -> "Руки" },
+        "forearms" to when (lang) { "uz" -> "Bilak"; "en" -> "Forearms"; else -> "Предплечья" },
         "core" to when (lang) { "uz" -> "Press"; "en" -> "Core"; else -> "Пресс" },
         "cardio" to when (lang) { "uz" -> "Kardio"; "en" -> "Cardio"; else -> "Кардио" }
     )

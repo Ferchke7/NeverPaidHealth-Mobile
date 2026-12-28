@@ -61,6 +61,7 @@ val muscleFilterOptions = listOf(
     "legs" to "Ноги",
     "shoulders" to "Плечи",
     "arms" to "Руки",
+    "forearms" to "Предплечья",
     "core" to "Пресс",
     "cardio" to "Кардио"
 )
@@ -73,6 +74,7 @@ fun localizedMuscleFilterOptions(lang: String): List<Pair<String, String>> = whe
         "legs" to "Oyoqlar",
         "shoulders" to "Yelkalar",
         "arms" to "Qo'llar",
+        "forearms" to "Bilak",
         "core" to "Press",
         "cardio" to "Kardio"
     )
@@ -83,6 +85,7 @@ fun localizedMuscleFilterOptions(lang: String): List<Pair<String, String>> = whe
         "legs" to "Legs",
         "shoulders" to "Shoulders",
         "arms" to "Arms",
+        "forearms" to "Forearms",
         "core" to "Core",
         "cardio" to "Cardio"
     )
@@ -95,7 +98,8 @@ fun localizeMuscleName(muscle: String, lang: String = "ru"): String = when (lang
         "back", "lats", "traps" -> "Orqa"
         "legs", "quads", "quadriceps", "hamstrings", "glutes", "calves" -> "Oyoqlar"
         "shoulders" -> "Yelkalar"
-        "arms", "biceps", "triceps", "forearms" -> "Qo'llar"
+        "arms", "biceps", "triceps" -> "Qo'llar"
+        "forearms" -> "Bilak"
         "core", "abs" -> "Press"
         "cardio" -> "Kardio"
         "full_body" -> "Butun tana"
@@ -106,7 +110,8 @@ fun localizeMuscleName(muscle: String, lang: String = "ru"): String = when (lang
         "back", "lats", "traps" -> "Back"
         "legs", "quads", "quadriceps", "hamstrings", "glutes", "calves" -> "Legs"
         "shoulders" -> "Shoulders"
-        "arms", "biceps", "triceps", "forearms" -> "Arms"
+        "arms", "biceps", "triceps" -> "Arms"
+        "forearms" -> "Forearms"
         "core", "abs" -> "Core"
         "cardio" -> "Cardio"
         "full_body" -> "Full Body"
@@ -117,7 +122,8 @@ fun localizeMuscleName(muscle: String, lang: String = "ru"): String = when (lang
         "back", "lats", "traps" -> "Спина"
         "legs", "quads", "quadriceps", "hamstrings", "glutes", "calves" -> "Ноги"
         "shoulders" -> "Плечи"
-        "arms", "biceps", "triceps", "forearms" -> "Руки"
+        "arms", "biceps", "triceps" -> "Руки"
+        "forearms" -> "Предплечья"
         "core", "abs" -> "Пресс"
         "cardio" -> "Кардио"
         "full_body" -> "Всё тело"
@@ -183,6 +189,9 @@ fun exerciseSearchKeywords(name: String, muscle: String = "", equipment: String 
         if ("walk" in lower) append(" ходьба yurish")
         if ("stretch" in lower || "mobility" in lower) append(" растяжка мобилити cho'zilish")
         if ("plank" in lower) append(" планка planka")
+        if ("wrist" in lower || "forearm" in lower || "farmer" in lower || "plate pinch" in lower || "finger curl" in lower) {
+            append(" forearm forearms wrist grip предплечье предплечья запястье кисть хват bilak")
+        }
     }
     return buildString {
         append(lower).append(' ')
