@@ -74,6 +74,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +98,8 @@ class NeverPaidRepositoryImpl(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, _ -> }
     )
     private val templateSyncMutex = Mutex()
+    private val heavySyncMutex = Mutex()
+    private var lastExercisesSyncMs: Long = 0L
     private var activeWorkoutSyncJob: Job? = null
     private var pendingLocalWorkoutId: String? = null
     private var activeWorkoutVersion: Long = 0L
@@ -195,13 +198,27 @@ class NeverPaidRepositoryImpl(
     override suspend fun syncWithServer() {
         syncFocusTimerFromClock()
         if (apiClient == null || !isAuthenticatedFlow.value || isGuestUser()) return
-        try { refreshExercises() } catch (_: Throwable) {}
-        try { refreshRoutines() } catch (_: Throwable) {}
-        try { refreshActiveProgram() } catch (_: Throwable) {}
-        try { refreshInstalledPrograms() } catch (_: Throwable) {}
-        try { refreshWorkoutHistory() } catch (_: Throwable) {}
+
+        // Always pull active workout first so web-started workouts show up immediately on mobile
         try { refreshActiveWorkout() } catch (_: Throwable) {}
-        try { refreshProgressRecords() } catch (_: Throwable) {}
+
+        if (!heavySyncMutex.tryLock()) return
+        try {
+            coroutineScope {
+                launch { try { refreshWorkoutHistory() } catch (_: Throwable) {} }
+                launch { try { refreshRoutines() } catch (_: Throwable) {} }
+                launch { try { refreshActiveProgram() } catch (_: Throwable) {} }
+                launch { try { refreshInstalledPrograms() } catch (_: Throwable) {} }
+                launch { try { refreshProgressRecords() } catch (_: Throwable) {} }
+                val shouldRefreshExercises = exercisesFlow.value.size < 100 ||
+                    (nowProvider() - lastExercisesSyncMs) > 10 * 60_000L
+                if (shouldRefreshExercises) {
+                    launch { try { refreshExercises() } catch (_: Throwable) {} }
+                }
+            }
+        } finally {
+            heavySyncMutex.unlock()
+        }
     }
 
     // ========================================================================
@@ -378,6 +395,7 @@ class NeverPaidRepositoryImpl(
         unsyncedLocalWorkoutIds.clear()
         dirtyActiveWorkoutIds.clear()
         activeWorkoutVersion = 0L
+        lastExercisesSyncMs = 0L
         previousSetsMapFlow.value = emptyMap()
         previousNotesMapFlow.value = emptyMap()
         apiClient?.logout()
@@ -441,6 +459,7 @@ class NeverPaidRepositoryImpl(
         val remote = client.getExercises(search = search, muscleGroup = muscle, equipment = equipment)
         if (search.isNullOrBlank() && (muscle == null || muscle == "all") && (equipment == null || equipment == "all")) {
             exercisesFlow.value = remote
+            lastExercisesSyncMs = nowProvider()
         }
         return remote
     }
@@ -1085,6 +1104,11 @@ class NeverPaidRepositoryImpl(
                 return activeWorkoutFlow.value
             }
 
+            if (cur != null && cur.id != remote.id) {
+                activeWorkoutSyncJob?.cancel()
+                dirtyActiveWorkoutIds.remove(cur.id)
+                unsyncedLocalWorkoutIds.remove(cur.id)
+            }
             val normalized = normalizeRemoteActiveWorkout(remote, cur)
             activeWorkoutFlow.value = normalized
             DudaLocalStorage.setActiveWorkoutDraft(normalized)
@@ -1187,7 +1211,28 @@ class NeverPaidRepositoryImpl(
                         dirtyActiveWorkoutIds.remove(latest.id)
                         unsyncedLocalWorkoutIds.remove(latest.id)
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    val isNotFound = e.message?.contains("404") == true ||
+                        e.message?.contains("not found", ignoreCase = true) == true
+                    if (isNotFound && latest.id in unsyncedLocalWorkoutIds) {
+                        try {
+                            apiClient.startWorkoutRemote(
+                                StartWorkoutRequestDto(
+                                    id = latest.id,
+                                    routineId = latest.routineId?.takeIf { !it.startsWith("prebuilt-") },
+                                    name = latest.name,
+                                    replaceActive = true,
+                                    exercises = buildWorkoutExercisePayloads(latest.exercises, forceCompleted = false)
+                                )
+                            )
+                            if (activeWorkoutVersion == sentVersion) {
+                                dirtyActiveWorkoutIds.remove(latest.id)
+                                unsyncedLocalWorkoutIds.remove(latest.id)
+                            }
+                        } catch (_: Exception) {
+                            // Keep workoutId dirty so onResume() / Minimize does not overwrite unsynced edits
+                        }
+                    }
                     // Keep workoutId dirty so onResume() / Minimize does not overwrite unsynced edits
                 }
             }
