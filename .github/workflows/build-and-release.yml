@@ -1,17 +1,15 @@
-name: Build & Release NeverPaidHealth Mobile (APK & iOS)
+name: Build & Release duda Mobile (APK & iOS)
 
 on:
   push:
-    branches: [ main, master ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Release version tag (e.g. v0.0.5)'
+        description: 'Release version tag (defaults to versionName in build.gradle.kts)'
         required: false
-        default: 'v0.0.5'
 
 permissions:
   contents: write
@@ -40,37 +38,37 @@ jobs:
       - name: 🧪 Run Unit Tests
         run: ./gradlew :composeApp:testDebugUnitTest --no-daemon
 
-      - name: 🔨 Build Debug APK
-        run: ./gradlew :composeApp:assembleDebug --no-daemon
+      - name: 🔨 Build Release APK
+        run: ./gradlew :composeApp:assembleRelease --no-daemon
 
-      - name: 📦 Prepare APK Artifact
+      - name: 📦 Prepare Single Release APK
         run: |
+          rm -rf build-artifacts
           mkdir -p build-artifacts
           VERSION_TAG="${{ github.event.inputs.release_version }}"
           if [ -z "$VERSION_TAG" ]; then
             if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
               VERSION_TAG="${{ github.ref_name }}"
             else
-              VERSION_TAG="v0.0.5"
+              APP_VERSION=$(grep -E '^\s*versionName\s*=' composeApp/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+              VERSION_TAG="v${APP_VERSION}"
             fi
           fi
           echo "VERSION_TAG=$VERSION_TAG" >> "$GITHUB_ENV"
-          APK_FILE=$(find composeApp/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          APK_FILE=$(find composeApp/build/outputs/apk/release -name "*.apk" | head -n 1)
           if [ -f "$APK_FILE" ]; then
-            cp "$APK_FILE" "build-artifacts/duda-${VERSION_TAG}-debug.apk"
-            cp "$APK_FILE" "build-artifacts/NeverPaidHealth-${VERSION_TAG}-debug.apk"
-            cp "$APK_FILE" "build-artifacts/duda-latest-debug.apk"
-            echo "Copied $APK_FILE to build-artifacts for $VERSION_TAG"
+            cp "$APK_FILE" "build-artifacts/duda-${VERSION_TAG}.apk"
+            echo "Copied $APK_FILE -> build-artifacts/duda-${VERSION_TAG}.apk"
           else
-            echo "Error: APK file not found!"
+            echo "Error: Release APK file not found!"
             exit 1
           fi
 
-      - name: ⬆️ Upload APK to GitHub Actions Artifacts (Immediate Download)
+      - name: ⬆️ Upload APK to GitHub Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: duda-Android-APK
-          path: build-artifacts/*.apk
+          path: build-artifacts/duda-*.apk
           retention-days: 30
 
       - name: 🚀 Create GitHub Release & Publish APK
@@ -82,7 +80,7 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
-          files: build-artifacts/*.apk
+          files: build-artifacts/duda-*.apk
 
   build-ios:
     name: 🍏 Validate iOS Build (macOS)
